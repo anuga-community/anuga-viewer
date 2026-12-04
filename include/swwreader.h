@@ -181,6 +181,33 @@ public:
      */
     virtual bool getFlowSamples(std::vector<FlowSample>& out, float minDepth);
 
+    /**
+     * Flow (m3/s) through a polyline at every stored timestep, computed the
+     * way anuga_core's get_flow_through_cross_section() does: each triangle
+     * the line crosses contributes (length of line inside it) x (momentum
+     * averaged over its three vertices) . (right-hand unit normal of the
+     * segment, (dy, -dx)).  So flow is positive when it crosses from the
+     * line's left to its right, looking from the first point to the next.
+     * Points are in model coordinates (z ignored).  aCrossed returns how many
+     * triangles the line crosses.  Returns false when the file holds no
+     * momentum or the line crosses no triangle.
+     */
+    virtual bool getFlowThroughLine(const std::vector<osg::Vec3>& aModelPts,
+                                    osg::ref_ptr<osg::FloatArray> aQ, size_t& aCrossed);
+
+    /** The file's own x/y (as stored in the .sww) to model coordinates. */
+    osg::Vec3 fileXYToModel(double x, double y)
+    {
+        return osg::Vec3((float)((x - _xoffset) * _scale - _xcenter), (float)((y - _yoffset) * _scale - _ycenter), 0.0f);
+    }
+
+    /** Model coordinates back to the file's own x/y (as stored in the .sww). */
+    void modelToFileXY(const osg::Vec3& m, double& x, double& y)
+    {
+        x = (m.x() + _xcenter) / _scale + _xoffset;
+        y = (m.y() + _ycenter) / _scale + _yoffset;
+    }
+
     /** x/y extent of the whole mesh in model coordinates. */
     virtual void getModelXYBounds(float& xmin, float& xmax, float& ymin, float& ymax);
 

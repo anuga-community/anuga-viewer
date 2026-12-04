@@ -43,6 +43,7 @@ KeyboardEventHandler::KeyboardEventHandler( int nTimesteps, float tps)	:
    _toggleTransparent = false;
    _cycleFlow = false;
    _flowDensityNudge = 0;
+   _linePointClicked = false;
 }
 
 
@@ -71,6 +72,7 @@ void KeyboardEventHandler::getAppUsage(osg::ApplicationUsage& usage)
     usage.addKeyboardMouseBinding("q","Toggle vertex / centroid data source (if centroid data present)");
     usage.addKeyboardMouseBinding("B","Toggle transparent background (screenshots are written as PNG with alpha)");
     usage.addKeyboardMouseBinding("Shift+arrows","Pan camera");
+    usage.addKeyboardMouseBinding("Ctrl+Alt+LMB","Click two points: flow hydrograph across the line between them");
     usage.addKeyboardMouseBinding("Escape","Quit the application");
 }
 
@@ -102,6 +104,19 @@ bool KeyboardEventHandler::handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIAc
 			// perform a pick. (Otherwise, the trackball manipulator will handle it.)
 			if (_mX == ea.getX() && _mY == ea.getY())
 			{
+				// Ctrl+Alt+click: a point of the line a flow hydrograph is pulled across
+				if ((ea.getModKeyMask() & osgGA::GUIEventAdapter::MODKEY_CTRL) &&
+				    (ea.getModKeyMask() & osgGA::GUIEventAdapter::MODKEY_ALT))
+				{
+					osg::Vec3 pt;
+					if (pickPoint(ea.getXnormalized(), ea.getYnormalized(), viewer, pt))
+					{
+						_linePoint = pt;
+						_linePointClicked = true;
+					}
+					return true;
+				}
+
 				if (!_shift_held)
 				{
 					// always clear plot if shift not held
@@ -385,6 +400,30 @@ bool KeyboardEventHandler::toggleSave()
       return true;
    }
    return false;
+}
+
+
+bool KeyboardEventHandler::pickPoint(const double x, const double y, osgViewer::Viewer* viewer, osg::Vec3& aPt)
+{
+	if (!viewer->getSceneData()) return false;
+	osg::ref_ptr<osgUtil::LineSegmentIntersector> picker = new osgUtil::LineSegmentIntersector(
+						osgUtil::Intersector::PROJECTION, x, y);
+	osgUtil::IntersectionVisitor iv( picker.get() );
+	viewer->getCamera()->accept( iv );
+	if (!picker->containsIntersections()) return false;
+
+	// the nearest water or bed hit (not the HUD, sky or an overlay line)
+	const osgUtil::LineSegmentIntersector::Intersections& hits = picker->getIntersections();
+	for (osgUtil::LineSegmentIntersector::Intersections::const_iterator it = hits.begin(); it != hits.end(); ++it)
+	{
+		const std::string& name = it->nodePath.back()->getName();
+		if (name == "watersurface" || name == "bedslope")
+		{
+			aPt = it->getLocalIntersectPoint();   // the geode's frame: model coordinates
+			return true;
+		}
+	}
+	return false;
 }
 
 

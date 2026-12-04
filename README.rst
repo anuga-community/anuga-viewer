@@ -79,6 +79,9 @@ Mouse Controls
 | Shift + left-click                   | Show timeseries plot for that        |
 |                                      | triangle (wet or dry)                |
 +--------------------------------------+--------------------------------------+
+| Ctrl + Alt + left-click, twice       | Flow hydrograph across the line      |
+|                                      | between the two points               |
++--------------------------------------+--------------------------------------+
 | Click anywhere (no Shift)            | Hide timeseries plot                 |
 +--------------------------------------+--------------------------------------+
 
@@ -278,6 +281,9 @@ Command-Line Options
 +------------------------------+----------------------------------------------+
 | ``-flowspacing <px>``        | Screen pixels between arrows (default 36;    |
 |                              | streamlines half that; ``n`` / ``N``)        |
++------------------------------+----------------------------------------------+
+| ``-hydroline x0,y0,x1,y1``   | Flow hydrograph across this line, in the     |
+|                              | .sww's own x/y (as Ctrl+Alt+clicking ends)   |
 +------------------------------+----------------------------------------------+
 | ``-transparent``             | Transparent background; screenshots written  |
 |                              | as PNG with alpha (toggle with ``B``)        |

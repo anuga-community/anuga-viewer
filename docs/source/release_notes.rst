@@ -22,6 +22,14 @@ New Features
   and green to yellow (fast).  The overlay reads the data the water is drawn
   from (vertex or centroid, key ``q``) and follows the animation.
 
+**Flow hydrograph across a line** (Ctrl+Alt+click twice, ``-hydroline``)
+  Ctrl+Alt+click two points to plot the flow through the line between them over
+  the whole run, in m³/s or L/s.  Computed as anuga_core's
+  ``get_flow_through_cross_section()`` does, and checked against it: six
+  lines on two real models agree to within a few millionths of the peak.
+  Positive is left to right looking along the line.  The series is printed
+  to the terminal as CSV.
+
 Bug Fixes
 ~~~~~~~~~
 

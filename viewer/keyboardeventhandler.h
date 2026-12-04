@@ -49,6 +49,8 @@ public:
 	virtual bool checkReturnOrigin() { bool curr = _return_origin; _return_origin = false; return curr;	}
 	virtual bool checkMouseClicked() { bool curr = _mouseclicked; _mouseclicked = false; return curr;	}
 	virtual int	 getSelectedPoly()	{ return _picked_poly;	}
+	/** A Ctrl+Alt+click on the model since the last call: its point, in model coordinates. */
+	virtual bool checkLinePoint(osg::Vec3& aPt) { bool v = _linePointClicked; _linePointClicked = false; if (v) aPt = _linePoint; return v; }
     virtual int	 getTimestep(){return (unsigned int) _timestep;}
 
 	/**
@@ -67,6 +69,12 @@ private:
 	 * @return index of water polygon that was clicked on
 	 */
 	int pick(const double x, const double y, osgViewer::Viewer* viewer);
+
+	/**
+	 * Point on the water or bed under the mouse, in model coordinates
+	 * (the frame the meshes are built in, before the vertical scale).
+	 */
+	bool pickPoint(const double x, const double y, osgViewer::Viewer* viewer, osg::Vec3& aPt);
 
 private:
 	float _mX;	/**< Old mouse pos */
@@ -100,6 +108,8 @@ private:
 	bool _toggleTransparent;	/**< true = toggle transparent background */
 	bool _cycleFlow;		/**< true = cycle velocity arrows / streamlines / off */
 	int  _flowDensityNudge;	/**< +1 = denser arrows/streamlines, -1 = sparser */
+	bool _linePointClicked;	/**< a Ctrl+Alt+click placed a hydrograph line point */
+	osg::Vec3 _linePoint;	/**< that point, model coordinates */
 };
 
 #endif  // KEYBOARDEVENTHANDLER_H
