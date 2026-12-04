@@ -94,7 +94,8 @@ Display
    * - u
      - Cycle velocity overlay: off → arrows → streamlines
    * - n / N
-     - Fewer / more velocity arrows or streamlines (spacing on screen)
+     - Next / previous arrow and streamline spacing (on screen); ``n``
+       steps through six sizes and loops round back to the default
    * - h
      - Toggle help panel (key binding reference)
    * - Shift + arrow keys
@@ -334,7 +335,8 @@ Command-Line Options
    * - ``-flowspacing <px>``
      - Screen pixels between arrows (default 36; streamlines are half that
        apart).  The spacing is on screen, so zooming in shows more, finer
-       arrows.  Change at runtime with ``n`` / ``N``.
+       arrows.  Change at runtime with ``n`` (loops round back to the
+       default) or ``N`` (the other way).
    * - ``-transparent``
      - Transparent background: no sky, zero-alpha clear colour, screenshots
        written as PNG with alpha.  Toggle at runtime with ``B``.

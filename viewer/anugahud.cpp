@@ -98,7 +98,7 @@ AnugaHUD::AnugaHUD() :
 			"Cycle grid / colorbar\n"
 			"Cycle HUD  (full / minimal / off)\n"
 			"Velocity: off / arrows / streamlines\n"
-			"Fewer / more arrows or streamlines\n"
+			"Spacing: loops back to default\n"
 			"Toggle vertex / centroid / faceted data\n"
 			"Backface culling\n"
 			"Steep-triangle culling\n"

@@ -140,7 +140,7 @@ Display
 +--------------------+--------------------------------------------------------+
 | u                  | Cycle velocity overlay: off → arrows → streamlines     |
 +--------------------+--------------------------------------------------------+
-| n / N              | Fewer / more velocity arrows or streamlines            |
+| n / N              | Arrow spacing: n loops round to the default, N back    |
 +--------------------+--------------------------------------------------------+
 | Shift + arrows     | Pan camera (useful on touchpads)                       |
 +--------------------+--------------------------------------------------------+

@@ -23,6 +23,7 @@
 #include <osgDB/WriteFile>
 #include <osgViewer/ViewerEventHandlers>
 #include <osgText/Text>
+#include <osgUtil/LineSegmentIntersector>
 
 #include <osgGA/TrackballManipulator>
 #include <osgGA/FlightManipulator>
@@ -1278,7 +1279,19 @@ int main( int argc, char **argv )
 				const osg::BoundingSphere& bs = bedslope->get()->getBound();
 				double zw = bs.center().z() * vscale;
 				osg::Vec3d focus;
-				if (dir.z() < -1e-3 && eye.z() > zw)
+				// the ground the line of sight meets (the model only scales z,
+				// so intersect the bed in its own coordinates)
+				osg::Vec3d far = eye + dir * (4.0 * (bs.radius() * osg::maximum(1.0, (double)vscale) + (eye - bs.center()).length()));
+				osg::ref_ptr<osgUtil::LineSegmentIntersector> hit = new osgUtil::LineSegmentIntersector(
+					osg::Vec3d(eye.x(), eye.y(), eye.z() / vscale), osg::Vec3d(far.x(), far.y(), far.z() / vscale));
+				osgUtil::IntersectionVisitor hiv(hit.get());
+				bedslope->get()->accept(hiv);
+				if (hit->containsIntersections())
+				{
+					osg::Vec3d p = hit->getFirstIntersection().getWorldIntersectPoint();
+					focus = osg::Vec3d(p.x(), p.y(), p.z() * vscale);
+				}
+				else if (dir.z() < -1e-3 && eye.z() > zw)
 					focus = eye + dir * ((zw - eye.z()) / dir.z());
 				else   // looking level or up: the point as far along as the model's middle
 					focus = eye + dir * (osg::Vec3d(bs.center().x(), bs.center().y(), zw) - eye).length();
