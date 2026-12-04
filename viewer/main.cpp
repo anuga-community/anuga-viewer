@@ -753,7 +753,7 @@ int main( int argc, char **argv )
 				float sc = sww->getModelScale();
 				float xmn, xmx, ymn, ymx;
 				sww->getModelXYBounds(xmn, xmx, ymn, ymx);
-				float tick = 0.006f * osg::maximum(xmx - xmn, ymx - ymn);
+				float tick = 0.003f * osg::maximum(xmx - xmn, ymx - ymn);   // half-width of the cross at each point
 				setHydroMarker(hydroMarker, hydroPts, 0.05f * sc, tick);
 				if (hydroPts.size() == 1)
 					g_hud->setStatus("hydrograph", "first point set, Ctrl+Alt+click the second");
