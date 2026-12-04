@@ -57,7 +57,7 @@ void KeyboardEventHandler::getAppUsage(osg::ApplicationUsage& usage)
     usage.addKeyboardMouseBinding("g","Toggle grid");
     usage.addKeyboardMouseBinding("i","Toggle information HUD");
     usage.addKeyboardMouseBinding("u","Cycle velocity overlay: off / arrows / streamlines");
-    usage.addKeyboardMouseBinding("n/N","Fewer / more velocity arrows or streamlines (spacing on screen)");
+    usage.addKeyboardMouseBinding("n/N","Next / previous arrow spacing; n loops round back to the default");
 	usage.addKeyboardMouseBinding("w","Cycle wireframe modes");
     usage.addKeyboardMouseBinding("1","Toggle recording.");
     usage.addKeyboardMouseBinding("2","Toggle playback of recorded information");

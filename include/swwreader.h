@@ -170,6 +170,8 @@ public:
     {
         float x, y, z;   /**< centroid in model coordinates (z = water surface) */
         float u, v;      /**< depth-averaged velocity, m/s */
+        float size;      /**< the triangle's size, sqrt(2 x area), model units */
+        float tx[3], ty[3];   /**< its corners, model coordinates */
     };
 
     /**

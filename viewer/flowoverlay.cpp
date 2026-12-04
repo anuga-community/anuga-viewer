@@ -98,8 +98,25 @@ void FlowOverlay::setSpacing(float px)
 
 void FlowOverlay::nudgeSpacing(int dir)
 {
-	if (dir > 0) setSpacing(_spacingPx / 1.25f);        // more, closer together
-	else if (dir < 0) setSpacing(_spacingPx * 1.25f);   // fewer
+	// n steps through a fixed set, sparser each time, then wraps round to the
+	// densest and on back to the default; N goes the other way
+	static const float L[] = { 16.0f, 24.0f, FLOW_SPACING_DEFAULT, 48.0f, 64.0f, 96.0f };
+	const int nl = (int)(sizeof(L) / sizeof(L[0]));
+	if (dir == 0) return;
+	int at = -1;
+	for (int k = 0; k < nl; k++) if (fabs(_spacingPx - L[k]) < 0.01f) at = k;
+	int next;
+	if (dir < 0)   // sparser
+	{
+		if (at >= 0) next = (at + 1) % nl;
+		else { next = 0; while (next < nl && L[next] <= _spacingPx) next++; if (next == nl) next = 0; }
+	}
+	else           // denser
+	{
+		if (at >= 0) next = (at + nl - 1) % nl;
+		else { next = nl - 1; while (next >= 0 && L[next] >= _spacingPx) next--; if (next < 0) next = nl - 1; }
+	}
+	setSpacing(L[next]);
 }
 
 
@@ -122,7 +139,7 @@ std::string FlowOverlay::statusText() const
 	if (_mode == FLOW_OFF) return "off";
 	if (!_hasMomentum) return "no velocity in this file";
 	char buf[112];
-	snprintf(buf, sizeof(buf), "%s, %.0f px apart (n/N)  %zu drawn",
+	snprintf(buf, sizeof(buf), "%s, %.0f px apart (n)  %zu drawn",
 	         _mode == FLOW_ARROWS ? "arrows" : "streamlines",
 	         _mode == FLOW_ARROWS ? _spacingPx : 0.5f * _spacingPx, _drawn);
 	return std::string(buf);
@@ -234,6 +251,16 @@ void FlowOverlay::region(float cell, float& x0, float& y0, float& x1, float& y1)
 }
 
 
+static bool inTriangle(const SWWReader::FlowSample& s, float px, float py)
+{
+	float d0 = (s.tx[1] - s.tx[0]) * (py - s.ty[0]) - (s.ty[1] - s.ty[0]) * (px - s.tx[0]);
+	float d1 = (s.tx[2] - s.tx[1]) * (py - s.ty[1]) - (s.ty[2] - s.ty[1]) * (px - s.tx[1]);
+	float d2 = (s.tx[0] - s.tx[2]) * (py - s.ty[2]) - (s.ty[0] - s.ty[2]) * (px - s.tx[2]);
+	bool neg = d0 < 0 || d1 < 0 || d2 < 0, pos = d0 > 0 || d1 > 0 || d2 > 0;
+	return !(neg && pos);
+}
+
+
 void FlowOverlay::buildGrid(float cell, Grid& g) const
 {
 	float x0, y0, x1, y1;
@@ -256,11 +283,24 @@ void FlowOverlay::buildGrid(float cell, Grid& g) const
 	for (size_t k = 0; k < _samples.size(); k++)
 	{
 		const SWWReader::FlowSample& s = _samples[k];
-		int i = (int)floor((s.x - x0) / cell), j = (int)floor((s.y - y0) / cell);
-		if (i < 0 || j < 0 || i >= g.nx || j >= g.ny) continue;   // outside the view
-		size_t c = (size_t)j * g.nx + i;
-		su[c] += s.u; sv[c] += s.v; n[c]++;
-		if (s.z > sz[c]) sz[c] = s.z;   // highest water in the cell: lines stay on top of it
+		// a triangle larger than a cell covers every cell whose centre lies
+		// inside it, not only the one holding its own centre, so a fine grid
+		// over a coarse part of the mesh has no holes in it (and nothing
+		// spills past the mesh's edge into a hole)
+		float bx0 = (std::min)((std::min)(s.tx[0], s.tx[1]), s.tx[2]), bx1 = (std::max)((std::max)(s.tx[0], s.tx[1]), s.tx[2]);
+		float by0 = (std::min)((std::min)(s.ty[0], s.ty[1]), s.ty[2]), by1 = (std::max)((std::max)(s.ty[0], s.ty[1]), s.ty[2]);
+		int i0 = (int)floor((bx0 - x0) / cell), i1 = (int)floor((bx1 - x0) / cell);
+		int j0 = (int)floor((by0 - y0) / cell), j1 = (int)floor((by1 - y0) / cell);
+		int ic = (int)floor((s.x - x0) / cell), jc = (int)floor((s.y - y0) / cell);
+		if (i1 < 0 || j1 < 0 || i0 >= g.nx || j0 >= g.ny) continue;   // outside the view
+		for (int j = (std::max)(j0, 0); j <= (std::min)(j1, g.ny - 1); j++)
+			for (int i = (std::max)(i0, 0); i <= (std::min)(i1, g.nx - 1); i++)
+			{
+				if (!(i == ic && j == jc) && !inTriangle(s, x0 + (i + 0.5f) * cell, y0 + (j + 0.5f) * cell)) continue;
+				size_t c = (size_t)j * g.nx + i;
+				su[c] += s.u; sv[c] += s.v; n[c]++;
+				if (s.z > sz[c]) sz[c] = s.z;   // highest water in the cell: lines stay on top of it
+			}
 	}
 	g.cells.assign(nc, Cell());
 	for (size_t c = 0; c < nc; c++)
@@ -271,45 +311,6 @@ void FlowOverlay::buildGrid(float cell, Grid& g) const
 		cl.v = cl.wet ? sv[c] / n[c] : 0.0f;
 		cl.z = cl.wet ? sz[c] : 0.0f;
 	}
-
-	// Close the gaps where the grid is finer than the mesh: a cell no triangle
-	// centre falls in is filled when wet cells lie on BOTH sides of it along
-	// some direction (within a few cells), from the nearest of them.  A cell
-	// beyond the edge of the water has wet cells on one side only, so wet/dry
-	// edges stay where they are.
-	const int reach = 4;
-	static const int dirs[4][2] = { {1, 0}, {0, 1}, {1, 1}, {1, -1} };
-	std::vector<Cell> filled(g.cells);
-	for (int j = 0; j < g.ny; j++)
-		for (int i = 0; i < g.nx; i++)
-		{
-			if (g.cells[(size_t)j * g.nx + i].wet) continue;
-			float wu = 0.0f, wv = 0.0f, wz = -1e30f, wsum = 0.0f;
-			for (int d = 0; d < 4; d++)
-			{
-				const Cell* side[2] = { 0, 0 };
-				int dist[2] = { 0, 0 };
-				for (int sgn = 0; sgn < 2; sgn++)
-					for (int r = 1; r <= reach; r++)
-					{
-						int ii = i + (sgn ? -r : r) * dirs[d][0], jj = j + (sgn ? -r : r) * dirs[d][1];
-						if (ii < 0 || jj < 0 || ii >= g.nx || jj >= g.ny) break;
-						const Cell& c = g.cells[(size_t)jj * g.nx + ii];
-						if (c.wet) { side[sgn] = &c; dist[sgn] = r; break; }
-					}
-				if (!side[0] || !side[1]) continue;
-				for (int sgn = 0; sgn < 2; sgn++)
-				{
-					float w = 1.0f / dist[sgn];
-					wu += w * side[sgn]->u; wv += w * side[sgn]->v; wsum += w;
-					if (side[sgn]->z > wz) wz = side[sgn]->z;
-				}
-			}
-			if (wsum <= 0.0f) continue;
-			Cell& f = filled[(size_t)j * g.nx + i];
-			f.wet = true; f.u = wu / wsum; f.v = wv / wsum; f.z = wz;
-		}
-	g.cells.swap(filled);
 }
 
 
@@ -341,6 +342,27 @@ bool FlowOverlay::sample(const Grid& g, float x, float y, float& u, float& v, fl
 }
 
 
+float FlowOverlay::meshSpacing() const
+{
+	// the median triangle size among the wet triangles in view
+	float x0 = _xmin, y0 = _ymin, x1 = _xmax, y1 = _ymax;
+	if (_upp > 0.0f && _half > 0.0f)
+	{
+		x0 = _focusX - _half; x1 = _focusX + _half;
+		y0 = _focusY - _half; y1 = _focusY + _half;
+	}
+	std::vector<float> s;
+	for (size_t k = 0; k < _samples.size(); k++)
+	{
+		const SWWReader::FlowSample& f = _samples[k];
+		if (f.x >= x0 && f.x <= x1 && f.y >= y0 && f.y <= y1) s.push_back(f.size);
+	}
+	if (s.empty()) return 0.0f;
+	std::nth_element(s.begin(), s.begin() + s.size() / 2, s.end());
+	return s[s.size() / 2];
+}
+
+
 void FlowOverlay::addHead(const osg::Vec3& tip, const osg::Vec3& dir, float len, const osg::Vec4& col)
 {
 	osg::Vec3 perp(-dir.y(), dir.x(), 0.0f);
@@ -353,12 +375,49 @@ void FlowOverlay::addHead(const osg::Vec3& tip, const osg::Vec3& dir, float len,
 
 void FlowOverlay::addArrows()
 {
+	float want = _spacingPx * unitsPerPixel();
+	float mesh = 0.7f * meshSpacing();
+	if (want < mesh)
+	{
+		// zoomed in past the mesh: arrows on the screen spacing, read from a
+		// field on the mesh's own scale (bilinear), so they do not thin out to
+		// one per triangle
+		Grid g;
+		buildGrid(mesh, g);
+		if (g.cells.empty()) return;
+		float x0, y0, x1, y1;
+		region(want, x0, y0, x1, y1);
+		float ref = _sww->getFlowReferenceSpeed();
+		float lift = FLOW_LIFT_M * _sww->getModelScale();
+		int nx = (int)ceil((x1 - x0) / want), ny = (int)ceil((y1 - y0) / want);
+		for (int j = 0; j < ny; j++)
+			for (int i = 0; i < nx; i++)
+			{
+				float x = x0 + (i + 0.5f) * want, y = y0 + (j + 0.5f) * want, u, v, z;
+				if (!sample(g, x, y, u, v, z)) continue;
+				float speed = sqrt(u * u + v * v);
+				if (speed < 0.01f * ref) continue;
+				float len = 0.9f * want * speed / ref;
+				if (len > 1.4f * want) len = 1.4f * want;
+				if (len < 0.3f * want) len = 0.3f * want;
+				osg::Vec3 dir(u / speed, v / speed, 0.0f);
+				osg::Vec3 mid(x, y, z + lift);
+				osg::Vec3 tail = mid - dir * (0.5f * len), tip = mid + dir * (0.5f * len);
+				osg::Vec4 col = colourFor(speed);
+				_verts->push_back(tail); _verts->push_back(tip);
+				_cols->push_back(col); _cols->push_back(col);
+				addHead(tip, dir, 0.35f * len, col);
+				_drawn++;
+			}
+		return;
+	}
+
 	Grid g;
-	buildGrid(_spacingPx * unitsPerPixel(), g);
+	buildGrid(want, g);
 	if (g.cells.empty()) return;
 	float size = g.size;
 
-	// arrow position = average of the wet triangles in the cell, so no arrow
+	// arrow position = average of the triangle centres in the cell, so no arrow
 	// sits on the dry part of a cell the water only just reaches
 	size_t nc = (size_t)g.nx * g.ny;
 	std::vector<float> sx(nc, 0.0f), sy(nc, 0.0f);
@@ -377,7 +436,7 @@ void FlowOverlay::addArrows()
 	for (size_t c = 0; c < nc; c++)
 	{
 		const Cell& cl = g.cells[c];
-		if (!cl.wet || n[c] == 0) continue;           // a gap-filled cell has no triangle of its own
+		if (!cl.wet) continue;
 		float speed = sqrt(cl.u * cl.u + cl.v * cl.v);
 		if (speed < 0.01f * ref) continue;           // still water: no arrow
 		float len = 0.9f * size * speed / ref;
@@ -385,7 +444,10 @@ void FlowOverlay::addArrows()
 		if (len < 0.3f * size) len = 0.3f * size;   // slow water still shows its direction
 
 		osg::Vec3 dir(cl.u / speed, cl.v / speed, 0.0f);
-		osg::Vec3 mid(sx[c] / n[c], sy[c] / n[c], cl.z + lift);
+		// a cell inside a larger triangle, holding no triangle centre: its own centre
+		size_t ci = c % g.nx, cj = c / g.nx;
+		osg::Vec3 mid(n[c] ? sx[c] / n[c] : g.x0 + (ci + 0.5f) * size,
+		              n[c] ? sy[c] / n[c] : g.y0 + (cj + 0.5f) * size, cl.z + lift);
 		osg::Vec3 tail = mid - dir * (0.5f * len), tip = mid + dir * (0.5f * len);
 		osg::Vec4 col = colourFor(speed);
 		_verts->push_back(tail); _verts->push_back(tip);
@@ -400,20 +462,24 @@ void FlowOverlay::addStreamlines()
 {
 	// lines half the arrow spacing apart, traced through a field on a grid
 	// twice as fine again, so they follow the flow's detail
+	// Zoomed in past the mesh, a field that fine would be mostly empty cells
+	// and every line would stop at the first one: the field cell is kept no
+	// finer than the triangles in view, while the line spacing stays on screen.
+	float dsep = 0.5f * _spacingPx * unitsPerPixel();   // line spacing
 	Grid g;
-	buildGrid(0.25f * _spacingPx * unitsPerPixel(), g);
+	buildGrid((std::max)(0.5f * dsep, 0.7f * meshSpacing()), g);
 	if (g.cells.empty()) return;
 	float size = g.size;
 	float gx1 = g.x0 + g.nx * size, gy1 = g.y0 + g.ny * size;
 
-	float dsep = 2.0f * size;                 // line spacing
 	float occ = 0.5f * dsep;                  // occupancy cell
 	int ox = (int)ceil((gx1 - g.x0) / occ) + 1, oy = (int)ceil((gy1 - g.y0) / occ) + 1;
 	std::vector<int> owner((size_t)ox * oy, -1);
 	float ref = _sww->getFlowReferenceSpeed();
 	float still = 0.01f * ref;               // slower than this ends a line
-	float h = 0.3f * size;                    // step
-	int maxSteps = (int)(4.0f * (std::max)(g.nx, g.ny) / 0.3f);
+	float h = (std::min)(0.3f * size, 0.15f * dsep);   // step
+	int maxSteps = (int)(4.0f * (std::max)(gx1 - g.x0, gy1 - g.y0) / h);
+	if (maxSteps > 200000) maxSteps = 200000;
 	float lift = FLOW_LIFT_M * _sww->getModelScale();
 
 	struct P { osg::Vec3 p; float speed; };
@@ -504,7 +570,7 @@ void FlowOverlay::addStreamlines()
 			d.z() = 0.0f;
 			if (d.length() <= 0.0f) continue;
 			d.normalize();
-			addHead(line[m].p, d, 0.6f * size, colourFor(line[m].speed));
+			addHead(line[m].p, d, 0.3f * dsep, colourFor(line[m].speed));
 		}
 		// side seeds one spacing either side of the new line
 		size_t stride = (size_t)ceil(dsep / h);
