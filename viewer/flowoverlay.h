@@ -51,7 +51,7 @@ public:
 	/** Screen pixels between arrows (streamlines are half that apart). */
 	float getSpacing() const { return _spacingPx; }
 	void  setSpacing(float px);
-	/** +1 = more arrows / closer streamlines, -1 = fewer. */
+	/** -1 (key n) = the next, sparser spacing, wrapping round to the densest; +1 (N) back. */
 	void  nudgeSpacing(int dir);
 
 	/** Water depth (m) below which a cell is treated as dry. */
@@ -96,6 +96,7 @@ private:
 	void addHead(const osg::Vec3& tip, const osg::Vec3& dir, float len, const osg::Vec4& col);
 	osg::Vec4 colourFor(float speed) const;
 	float unitsPerPixel() const;
+	float meshSpacing() const;
 
 	SWWReader* _sww;
 	osg::ref_ptr<osg::Geode> _node;

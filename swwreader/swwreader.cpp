@@ -425,6 +425,17 @@ bool SWWReader::getFlowSamples(std::vector<FlowSample>& out, float minDepth)
 		s.x = ((_px[a] + _px[b] + _px[c]) / 3.0f - _xoffset) * _scale - _xcenter;
 		s.y = ((_py[a] + _py[b] + _py[c]) / 3.0f - _yoffset) * _scale - _ycenter;
 		s.z = (stage - _zoffset) * _scale - _zcenter;
+		{
+			float ax = (_px[b] - _px[a]) * _scale, ay = (_py[b] - _py[a]) * _scale;
+			float bx = (_px[c] - _px[a]) * _scale, by = (_py[c] - _py[a]) * _scale;
+			s.size = sqrt(fabs(ax * by - ay * bx));   // sqrt(2 x area)
+			unsigned int abc[3] = { a, b, c };
+			for (int q = 0; q < 3; q++)
+			{
+				s.tx[q] = (_px[abc[q]] - _xoffset) * _scale - _xcenter;
+				s.ty[q] = (_py[abc[q]] - _yoffset) * _scale - _ycenter;
+			}
+		}
 		s.u = uh / depth;
 		s.v = vh / depth;
 		if (!(s.u == s.u) || !(s.v == s.v)) continue;   // NaN guard
