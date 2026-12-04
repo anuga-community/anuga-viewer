@@ -46,7 +46,21 @@ public:
 	 */
 		virtual void setStatus(const std::string & aField, const std::string & aStatus);
 
-		virtual void setShowIntensityScale(bool aSet)	{ if (aSet) _intensity_scale_switch->setAllChildrenOn(); else _intensity_scale_switch->setAllChildrenOff();	}
+		/** Show/hide the colour bar (grid mode). It stays hidden while no colour scale applies. */
+		virtual void setShowIntensityScale(bool aSet)	{ _scaleRequested = aSet; applyIntensityScaleVisibility(); }
+
+		/**
+		 * Describe the colour scale currently applied to the water, so the
+		 * colour bar can label itself.
+		 * @param aTitle  quantity name, e.g. "max depth"
+		 * @param aUnit   unit, e.g. "m/s"
+		 * @param aMin    value drawn at the blue (bottom) end
+		 * @param aMax    value drawn at the red (top) end
+		 * @param aApplicable false when the water is not coloured by a scale
+		 *                    (flat blue mode); the bar is then hidden.
+		 */
+		virtual void setIntensityScale(const std::string & aTitle, const std::string & aUnit,
+		                               float aMin, float aMax, bool aApplicable = true);
 
 		/** Cycle through Full → Minimal (title+time only) → None → Full */
 		virtual void cycleVisibility();
@@ -98,6 +112,7 @@ protected:
 	                   const osg::Vec3& aPos, bool rightAlign = false);
 
 	void applyVisibility();
+	void applyIntensityScaleVisibility();
 
 protected:
 
@@ -126,6 +141,15 @@ protected:
 
     osg::Projection* _projection;
 	osg::Switch * _intensity_scale_switch;
+	osgText::Text * _scaleTitleText;	/**< quantity + unit, above the colour bar */
+	osgText::Text * _scaleMaxText;		/**< top (red) end */
+	osgText::Text * _scaleMidText;		/**< midpoint */
+	osgText::Text * _scaleMinText;		/**< bottom (blue) end */
+	std::string _scaleTitle, _scaleUnit;
+	float _scaleMin, _scaleMax;
+	bool _scaleRequested;	/**< grid mode asks for the colour bar */
+	bool _scaleApplicable;	/**< current colour mode uses the colour ramp */
+	bool _dirtyscale;
 	osg::Switch * _text_switch;    /**< Switch for title + time (shown in MINIMAL and FULL) */
 	osg::Switch * _status_switch;  /**< Switch for status lines (shown in FULL only) */
 	osg::Switch * _help_switch;   /**< Switch for help panel (toggled by h key) */

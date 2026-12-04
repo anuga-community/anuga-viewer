@@ -27,6 +27,11 @@ osg::Vec4 COLORBAR_TEXT_COL(0.8, 0.8, 0.8, 1.0);
 // constructor
 HeadsUpDisplay::HeadsUpDisplay()
 	: _linegraph(NULL),
+	_scaleMin(0.0f),
+	_scaleMax(1.0f),
+	_scaleRequested(false),
+	_scaleApplicable(false),
+	_dirtyscale(false),
 	_font(NULL),
 	_hudVisibility(HUD_FULL),
 	_visibility_dirty(false),
@@ -88,20 +93,24 @@ HeadsUpDisplay::HeadsUpDisplay()
    osg::Geode* intensity_scale_node = new osg::Geode;
    _intensity_scale_switch = new osg::Switch;
 
-   {
-		osgText::Text* intensityscale = addText(osg::Vec3(48,300,0), *_font);
-		intensityscale->setText("> 2.0");
-		intensityscale->setColor(COLORBAR_TEXT_COL);
-		intensity_scale_node->addDrawable(intensityscale);
-   }
+   // Colour bar: 16 x 256 at (30,300) running down to y=44. Labels sit to the
+   // right, vertically centred on the top, middle and bottom of the bar; the
+   // text is filled in by setIntensityScale() to follow the live colour range.
+   const float BAR_X = 30.0f, BAR_TOP = 300.0f, BAR_H = 256.0f, LABEL_X = 54.0f;
 
+   _scaleTitleText = addText(osg::Vec3(BAR_X, BAR_TOP + 14, 0), *_font);
+   _scaleMaxText   = addText(osg::Vec3(LABEL_X, BAR_TOP, 0), *_font);
+   _scaleMidText   = addText(osg::Vec3(LABEL_X, BAR_TOP - BAR_H/2, 0), *_font);
+   _scaleMinText   = addText(osg::Vec3(LABEL_X, BAR_TOP - BAR_H, 0), *_font);
+
+   osgText::Text* scaletexts[] = { _scaleTitleText, _scaleMaxText, _scaleMidText, _scaleMinText };
+   for (int i = 0; i < 4; i++)
    {
-		osgText::Text* intensityscale = addText(osg::Vec3(48,300-256,0), *_font);
-		intensityscale->setText("0.0");
-		intensityscale->setColor(COLORBAR_TEXT_COL);
-		intensity_scale_node->addDrawable(intensityscale);
+		scaletexts[i]->setColor(COLORBAR_TEXT_COL);
+		if (i > 0) scaletexts[i]->setAlignment(osgText::Text::LEFT_CENTER);
+		intensity_scale_node->addDrawable(scaletexts[i]);
    }
-	intensity_scale_node->addDrawable(IntensityBar_Create(osg::Vec3(30,300,0), 16, 256));
+	intensity_scale_node->addDrawable(IntensityBar_Create(osg::Vec3(BAR_X,BAR_TOP,0), 16, BAR_H));
 	_intensity_scale_switch->addChild(intensity_scale_node);
    _intensity_scale_switch->setAllChildrenOff();
 
@@ -168,6 +177,35 @@ void HeadsUpDisplay::setStatus(const std::string & aField, const std::string & a
 {
 	_statusmap[aField]._label = aStatus;
     _dirtystatus = true;
+}
+
+
+void HeadsUpDisplay::setIntensityScale(const std::string & aTitle, const std::string & aUnit,
+                                       float aMin, float aMax, bool aApplicable)
+{
+	if (aApplicable != _scaleApplicable)
+	{
+		_scaleApplicable = aApplicable;
+		applyIntensityScaleVisibility();
+	}
+
+	if (aTitle != _scaleTitle || aUnit != _scaleUnit || aMin != _scaleMin || aMax != _scaleMax)
+	{
+		_scaleTitle = aTitle;
+		_scaleUnit = aUnit;
+		_scaleMin = aMin;
+		_scaleMax = aMax;
+		_dirtyscale = true;
+	}
+}
+
+
+void HeadsUpDisplay::applyIntensityScaleVisibility()
+{
+	if (_scaleRequested && _scaleApplicable)
+		_intensity_scale_switch->setAllChildrenOn();
+	else
+		_intensity_scale_switch->setAllChildrenOff();
 }
 
 
@@ -244,6 +282,20 @@ void HeadsUpDisplay::update()
 			i->second._drawable->setText(text.str());
 		}
       _dirtystatus = false;
+   }
+
+
+   if( _dirtyscale )
+   {
+		char buf[64];
+		_scaleTitleText->setText(_scaleTitle + " (" + _scaleUnit + ")");
+		snprintf(buf, sizeof(buf), "%g", _scaleMax);
+		_scaleMaxText->setText(buf);
+		snprintf(buf, sizeof(buf), "%g", 0.5f * (_scaleMin + _scaleMax));
+		_scaleMidText->setText(buf);
+		snprintf(buf, sizeof(buf), "%g", _scaleMin);
+		_scaleMinText->setText(buf);
+		_dirtyscale = false;
    }
 
 

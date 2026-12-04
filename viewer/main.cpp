@@ -93,6 +93,38 @@ static float niceNext(float v)
 	return 10.0f * mag;
 }
 
+// Keep the HUD colour bar's title and labels in step with the scale actually
+// applied to the water. Cheap to call every frame: the HUD ignores calls that
+// change nothing. In flat-blue mode no ramp is in use, so the bar is hidden.
+static void updateColorBar(SWWReader * sww)
+{
+	ColorMode cm = sww->getColorMode();
+	switch (cm)
+	{
+		case CM_BLUE:
+			g_hud->setIntensityScale("", "", 0.0f, 1.0f, false);
+			break;
+		case CM_DEPTH: case CM_MAX_DEPTH:
+			g_hud->setIntensityScale(cm == CM_MAX_DEPTH ? "max depth" : "depth", "m",
+			                         0.0f, sww->getHeightMax());
+			break;
+		case CM_SPEED: case CM_MAX_SPEED:
+			g_hud->setIntensityScale(cm == CM_MAX_SPEED ? "max speed" : "speed", "m/s",
+			                         0.0f, sww->getSpeedMax());
+			break;
+		case CM_MOMENTUM: case CM_MAX_MOMENTUM:
+			g_hud->setIntensityScale(cm == CM_MAX_MOMENTUM ? "max momentum" : "momentum", "m^2/s",
+			                         0.0f, sww->getMomentumMax());
+			break;
+		default: // CM_STAGE, CM_MAX_STAGE
+			g_hud->setIntensityScale(cm == CM_MAX_STAGE ? "max stage" : "stage", "m",
+			                         sww->getStageOffset(),
+			                         sww->getStageOffset() + sww->getStageHeightMax());
+			break;
+	}
+}
+
+
 // Previous value in {1,2,5}×10^n strictly below v.
 static float nicePrev(float v)
 {
@@ -905,6 +937,8 @@ int main( int argc, char **argv )
 				g_hud->setStatus("color", std::string(buf));
 			}
 
+			updateColorBar(sww);
+
 			int zNudge = event_handler->zScaleNudge();
 			if (zNudge != 0)
 			{
@@ -1080,6 +1114,7 @@ int main( int argc, char **argv )
 			g_hud->setStatus("culling", state.getCulling() ? "on" : "off");
 			g_hud->setWireframe((WireframeMode)state.getWireframe());
 			g_hud->setStatus("mode", texModes[texMode].label);
+			updateColorBar(sww);
 
 			// loop playback
 			playback_index ++;

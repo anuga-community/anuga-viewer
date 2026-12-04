@@ -303,12 +303,15 @@ osg::Geometry* IntensityBar_Create(const osg::Vec3& pos, const float width, cons
     vertices->push_back(osg::Vec3(pos.x()+width, pos.y()-height,   0));
     vertices->push_back(osg::Vec3(pos.x()+width, pos.y()-height/2, 0));
 
-	osg::Vec4 r(1,0,0,1), g(0,1,0,1), b(0,0,1,1);
+	// Must match the water colour ramp in SWWReader::loadStageVertexArray:
+	// (intens, (0.5-|intens-0.5|)*2, 1-intens), i.e. blue at 0, red at 1.
+	// The top of the bar is the high end of the scale.
+	osg::Vec4 r(1,0,0,1), g(0.5,1,0.5,1), b(0,0,1,1);
     osg::Vec4Array* colors = new osg::Vec4Array;
-    colors->push_back(b); colors->push_back(g);
-    colors->push_back(g); colors->push_back(b);
-    colors->push_back(g); colors->push_back(r);
     colors->push_back(r); colors->push_back(g);
+    colors->push_back(g); colors->push_back(r);
+    colors->push_back(g); colors->push_back(b);
+    colors->push_back(b); colors->push_back(g);
     geometry->setColorArray(colors);
 	geometry->setColorBinding(osg::Geometry::BIND_PER_VERTEX);
 
