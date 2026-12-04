@@ -32,6 +32,7 @@ AnugaHUD::AnugaHUD() :
 	addStatusLine("background","(B) background", left, osg::Vec3(LX, TSY - 9*DY, 0));
 	addStatusLine("flow",      "(u) velocity",   left, osg::Vec3(LX, TSY - 10*DY, 0));
 	addStatusLine("hydrograph","(Ctrl+Alt+click) hydrograph", left, osg::Vec3(LX, TSY - 11*DY, 0));
+	addStatusLine("section",   "(Ctrl+Shift+click) section", left, osg::Vec3(LX, TSY - 12*DY, 0));
 
 	// Filename — bottom row, stretches freely right
 	addStatusLine("filename",  "filename",       left, osg::Vec3(LX, FY, 0));
@@ -40,7 +41,7 @@ AnugaHUD::AnugaHUD() :
 
 	// ---- Help panel (shown on 'h') ----------------------------------------
 	// Positioned in the right half, clear of the status column (which grows
-	// long with the velocity and hydrograph lines).
+	// long with the velocity, hydrograph and section lines).
 	// Two sub-columns: keys right-aligned at HX_KEY, descriptions left-aligned at HX_DESC.
 	static const float HX_KEY  = 760.0f;
 	static const float HX_DESC = 780.0f;
@@ -77,6 +78,7 @@ AnugaHUD::AnugaHUD() :
 			"O\n"
 			"Shift+LMB\n"
 			"Ctrl+Alt+click x2\n"
+			"Ctrl+Shift+click\n"
 			"Shift+arrows\n"
 			"Escape"
 		);
@@ -111,6 +113,7 @@ AnugaHUD::AnugaHUD() :
 			"Screenshot\n"
 			"Show timeseries for clicked point\n"
 			"Draw a line: flow hydrograph across it\n"
+			"Add section points: ground and water along them\n"
 			"Pan camera\n"
 			"Quit"
 		);

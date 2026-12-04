@@ -92,6 +92,7 @@ Key viewer classes:
 - **`KeyboardEventHandler`** — OSG event handler; tracks timestep, wireframe mode, recording/playback state, grid mode, and shift+click polygon picking
 - **`FlowOverlay`** — velocity arrows / streamlines (key `u`), a child of `model`; rebuilt from `SWWReader::getFlowSamples()` when the timestep, style or spacing changes, so it must update AFTER `WaterSurface` has loaded the frame. Spacing is in SCREEN pixels: `main.cpp` reports the camera each frame (`setView`: focus point, model units per pixel, half-extent) and the grid covers only the view, rebuilt when the zoom changes >15% or the view moves >1/4. A grid finer than the mesh has empty cells; `buildGrid` fills a cell only when wet cells lie on BOTH sides of it, so wet/dry edges stay put, and arrows skip filled cells. Lines sit on the HIGHEST water in each grid cell (+5 cm): the mean put them under the drawn surface. Note OSG's `WindowSizeHandler` owns `f`, which is why the key is `u`.
 - **Flow hydrograph** — `SWWReader::getFlowThroughLine()` mirrors anuga_core's `get_flow_through_cross_section()` exactly: right-hand normal `(dy, -dx)`, VERTEX momentum averaged over each crossed triangle (not centroid), times the length of line inside it. Agrees to ~1e-6 of the peak on Test Catchment and Towradgi when both get the same coordinates; anuga_core's own result shifts by ~0.1% when its endpoints move ~10 µm (float32 input), so compare with identical float64 coordinates. Ctrl+Alt+click (`KeyboardEventHandler::pickPoint`, the local hit point = model coordinates) feeds `addHydroPoint` in `main.cpp`; a colour-mode change must not overwrite the line's graph (`hydroShown`).
+- **Sections** — `SWWReader::getSection()` shares `lineSpans()` (segment-in-triangle clipping) with the hydrograph; two samples per crossed triangle (entry and exit, barycentric from the VERTEX values), sorted along the line with the triangle being left before the one entered, and a NaN sample wherever the line is off the mesh. Stage (and the bed, when `_elevationAnimated`) is read for every timestep once (`readNodeSeries()`: column reads for few vertices, whole frames for many), so animating only re-indexes. Ctrl+Shift+click feeds `addSectionPoint` in `main.cpp`; the graph is `LineGraph::setUpProfile()` via `HeadsUpDisplay::setProfileData()`, sharing the panel with the time series and hydrograph, so drawing one line clears the other.
 - **`AnugaHUD`** / **`LineGraph`** — HUD overlay built with osgText; `LineGraph` renders the timeseries popup on shift+click
 - **`State`** / **`StateList`** — serializable camera/settings snapshots recorded to `.swm` macro files for movie export
 - **`CustomArgumentParser`** — wraps `osg::ArgumentParser`; detects `.swm` vs `.sww` input
@@ -127,6 +128,7 @@ The ParaView reader and the trame browser viewer that were in `paraview/` now li
 | `-flow arrows\|streamlines` | Start with the velocity overlay shown (key `u`) |
 | `-flowspacing <px>` | Screen pixels between arrows (default 36, streamlines half; keys `n`/`N`) |
 | `-hydroline x0,y0,x1,y1` | Flow hydrograph across this line at start-up, in the .sww's own x/y |
+| `-sectionline x0,y0,x1,y1[,...]` | Section along this line at start-up, in the .sww's own x/y |
 | `-transparent` | Transparent background: no sky, zero-alpha clear colour, screenshots written as PNG with alpha. Toggle at runtime with `B`. |
 | `-window <W>x<H>` | Window size in pixels (default: 3/4 of the screen); also the `-movie` frame size |
 | `-movie <dir>` | Export frames to directory (with `.swm` input) |
@@ -161,4 +163,5 @@ The ParaView reader and the trame browser viewer that were in `paraview/` now li
 | `O` | Screenshot |
 | Shift+LMB | Show timeseries for clicked polygon |
 | Ctrl+Alt+LMB ×2 | Flow hydrograph across the line between the two points |
+| Ctrl+Shift+LMB | Add a section point (ground, water now and peak along the line) |
 | Escape | Quit |

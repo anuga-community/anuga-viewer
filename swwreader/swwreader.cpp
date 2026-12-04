@@ -12,6 +12,7 @@
 #include <fstream>
 #include <vector>
 #include <algorithm>
+#include <limits>
 #include <netcdf.h>
 #include <osg/Notify>
 
@@ -443,45 +444,17 @@ bool SWWReader::getFlowThroughLine(const std::vector<osg::Vec3>& aModelPts,
 
 	// the triangles each segment crosses, with the length inside and the segment's normal
 	struct Crossing { unsigned int tri; double len, nx, ny; };
+	std::vector<double> xs(aModelPts.size()), ys(aModelPts.size());
+	for (size_t k = 0; k < aModelPts.size(); k++) modelToFileXY(aModelPts[k], xs[k], ys[k]);
+	std::vector<LineSpan> spans;
+	lineSpans(xs, ys, spans);
 	std::vector<Crossing> crossings;
-	for (size_t k = 0; k + 1 < aModelPts.size(); k++)
+	for (size_t s = 0; s < spans.size(); s++)
 	{
-		double x0, y0, x1, y1;
-		modelToFileXY(aModelPts[k], x0, y0);
-		modelToFileXY(aModelPts[k + 1], x1, y1);
-		double dx = x1 - x0, dy = y1 - y0, seglen = sqrt(dx * dx + dy * dy);
-		if (seglen <= 0.0) continue;
-		double nx = dy / seglen, ny = -dx / seglen;   // anuga_core: right-hand normal
-		double bxmin = (std::min)(x0, x1), bxmax = (std::max)(x0, x1);
-		double bymin = (std::min)(y0, y1), bymax = (std::max)(y0, y1);
-
-		for (unsigned int it = 0; it < _nvolumes; it++)
-		{
-			unsigned int v[3] = { _pvolumes[3*it], _pvolumes[3*it+1], _pvolumes[3*it+2] };
-			double tx[3], ty[3];
-			for (int c = 0; c < 3; c++) { tx[c] = _px[v[c]]; ty[c] = _py[v[c]]; }
-			if ((std::max)(tx[0], (std::max)(tx[1], tx[2])) < bxmin || (std::min)(tx[0], (std::min)(tx[1], tx[2])) > bxmax ||
-			    (std::max)(ty[0], (std::max)(ty[1], ty[2])) < bymin || (std::min)(ty[0], (std::min)(ty[1], ty[2])) > bymax)
-				continue;
-			// clip the segment to the triangle: inside every edge's half-plane
-			double orient = (tx[1] - tx[0]) * (ty[2] - ty[0]) - (ty[1] - ty[0]) * (tx[2] - tx[0]);
-			if (orient == 0.0) continue;
-			double sgn = orient > 0.0 ? 1.0 : -1.0;
-			double tlo = 0.0, thi = 1.0;
-			for (int e = 0; e < 3 && tlo < thi; e++)
-			{
-				double ex = tx[(e+1)%3] - tx[e], ey = ty[(e+1)%3] - ty[e];
-				double a = sgn * (ex * (y0 - ty[e]) - ey * (x0 - tx[e]));
-				double b = sgn * (ex * dy - ey * dx);
-				if (b == 0.0) { if (a < 0.0) thi = -1.0; continue; }
-				double tc = -a / b;
-				if (b > 0.0) { if (tc > tlo) tlo = tc; }
-				else         { if (tc < thi) thi = tc; }
-			}
-			if (thi - tlo <= 1e-12) continue;
-			Crossing cr = { it, (thi - tlo) * seglen, nx, ny };
-			crossings.push_back(cr);
-		}
+		size_t k = spans[s].seg;
+		double dx = xs[k + 1] - xs[k], dy = ys[k + 1] - ys[k], seglen = sqrt(dx * dx + dy * dy);
+		Crossing cr = { spans[s].tri, (spans[s].thi - spans[s].tlo) * seglen, dy / seglen, -dx / seglen };   // anuga_core: right-hand normal
+		crossings.push_back(cr);
 	}
 	aCrossed = crossings.size();
 	if (crossings.empty()) return false;
@@ -524,6 +497,212 @@ bool SWWReader::getFlowThroughLine(const std::vector<osg::Vec3>& aModelPts,
 		}
 	}
 	for (size_t t = 0; t < T; t++) (*aQ)[t] = (float)q[t];
+	return true;
+}
+
+
+void SWWReader::lineSpans(const std::vector<double>& xs, const std::vector<double>& ys, std::vector<LineSpan>& out)
+{
+	out.clear();
+	if (!_pvolumes || !_px || !_py) return;
+	for (size_t k = 0; k + 1 < xs.size(); k++)
+	{
+		double x0 = xs[k], y0 = ys[k], x1 = xs[k + 1], y1 = ys[k + 1];
+		double dx = x1 - x0, dy = y1 - y0;
+		if (dx * dx + dy * dy <= 0.0) continue;
+		double bxmin = (std::min)(x0, x1), bxmax = (std::max)(x0, x1);
+		double bymin = (std::min)(y0, y1), bymax = (std::max)(y0, y1);
+
+		for (unsigned int it = 0; it < _nvolumes; it++)
+		{
+			unsigned int v[3] = { _pvolumes[3*it], _pvolumes[3*it+1], _pvolumes[3*it+2] };
+			double tx[3], ty[3];
+			for (int c = 0; c < 3; c++) { tx[c] = _px[v[c]]; ty[c] = _py[v[c]]; }
+			if ((std::max)(tx[0], (std::max)(tx[1], tx[2])) < bxmin || (std::min)(tx[0], (std::min)(tx[1], tx[2])) > bxmax ||
+			    (std::max)(ty[0], (std::max)(ty[1], ty[2])) < bymin || (std::min)(ty[0], (std::min)(ty[1], ty[2])) > bymax)
+				continue;
+			// clip the segment to the triangle: inside every edge's half-plane
+			double orient = (tx[1] - tx[0]) * (ty[2] - ty[0]) - (ty[1] - ty[0]) * (tx[2] - tx[0]);
+			if (orient == 0.0) continue;
+			double sgn = orient > 0.0 ? 1.0 : -1.0;
+			double tlo = 0.0, thi = 1.0;
+			for (int e = 0; e < 3 && tlo < thi; e++)
+			{
+				double ex = tx[(e+1)%3] - tx[e], ey = ty[(e+1)%3] - ty[e];
+				double a = sgn * (ex * (y0 - ty[e]) - ey * (x0 - tx[e]));
+				double b = sgn * (ex * dy - ey * dx);
+				if (b == 0.0) { if (a < 0.0) thi = -1.0; continue; }
+				double tc = -a / b;
+				if (b > 0.0) { if (tc > tlo) tlo = tc; }
+				else         { if (tc < thi) thi = tc; }
+			}
+			if (thi - tlo <= 1e-12) continue;
+			LineSpan sp = { it, k, tlo, thi };
+			out.push_back(sp);
+		}
+	}
+}
+
+
+bool SWWReader::readNodeSeries(int varid, const std::vector<unsigned int>& nodes, std::vector<float>& out)
+{
+	size_t T = _ntimesteps, N = nodes.size();
+	out.assign(N * T, 0.0f);
+	_status.push_back( nc_open(_state.swwfilename->c_str(), NC_NOWRITE, &_ncid) );
+	if (this->_statusHasError()) return false;
+	const ptrdiff_t stride[2] = {1, 1};
+	if (N * 4 < _npoints)
+	{
+		// few vertices: one column read each
+		for (size_t n = 0; n < N; n++)
+		{
+			size_t start[2] = {0, nodes[n]};
+			size_t count[2] = {T, 1};
+			_status.push_back(nc_get_vars_float(_ncid, varid, start, count, stride, &out[n * T]));
+		}
+	}
+	else
+	{
+		// many (a long section on a small mesh): whole frames are quicker
+		std::vector<float> frame(_npoints);
+		for (size_t t = 0; t < T; t++)
+		{
+			size_t start[2] = {t, 0};
+			size_t count[2] = {1, _npoints};
+			_status.push_back(nc_get_vars_float(_ncid, varid, start, count, stride, frame.data()));
+			for (size_t n = 0; n < N; n++) out[n * T + t] = frame[nodes[n]];
+		}
+	}
+	_status.push_back(nc_close(_ncid));
+	return !this->_statusHasError();
+}
+
+
+bool SWWReader::getSection(const std::vector<osg::Vec3>& aModelPts, SectionProfile& aOut, size_t& aCrossed)
+{
+	aCrossed = 0;
+	aOut.dist.clear(); aOut.ground.clear(); aOut.stage.clear();
+	aOut.T = _ntimesteps; aOut.bedAnimated = _elevationAnimated; aOut.length = 0.0f;
+	if (aModelPts.size() < 2 || !_pvolumes || !_px || !_py || !_pz) return false;
+
+	std::vector<double> xs(aModelPts.size()), ys(aModelPts.size()), cum(aModelPts.size(), 0.0);
+	for (size_t k = 0; k < aModelPts.size(); k++)
+	{
+		modelToFileXY(aModelPts[k], xs[k], ys[k]);
+		if (k > 0) cum[k] = cum[k - 1] + sqrt((xs[k] - xs[k-1]) * (xs[k] - xs[k-1]) + (ys[k] - ys[k-1]) * (ys[k] - ys[k-1]));
+	}
+	aOut.length = (float)cum.back();
+	std::vector<LineSpan> spans;
+	lineSpans(xs, ys, spans);
+	aCrossed = spans.size();
+	if (spans.empty()) return false;
+
+	// two samples per span, where the line enters and leaves the triangle,
+	// with the triangle's barycentric weights there
+	struct Sample { double d; bool entry; unsigned int tri; double w[3]; };
+	std::vector<Sample> samples;
+	for (size_t s = 0; s < spans.size(); s++)
+	{
+		const LineSpan& sp = spans[s];
+		size_t k = sp.seg;
+		double seglen = cum[k + 1] - cum[k];
+		unsigned int v[3] = { _pvolumes[3*sp.tri], _pvolumes[3*sp.tri+1], _pvolumes[3*sp.tri+2] };
+		double ax = _px[v[0]], ay = _py[v[0]], bx = _px[v[1]], by = _py[v[1]], cx = _px[v[2]], cy = _py[v[2]];
+		double det = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+		for (int e = 0; e < 2; e++)
+		{
+			double t = e == 0 ? sp.tlo : sp.thi;
+			double x = xs[k] + t * (xs[k + 1] - xs[k]), y = ys[k] + t * (ys[k + 1] - ys[k]);
+			Sample sm;
+			sm.d = cum[k] + t * seglen;
+			sm.entry = (e == 0);
+			sm.tri = sp.tri;
+			sm.w[0] = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / det;
+			sm.w[1] = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / det;
+			sm.w[2] = 1.0 - sm.w[0] - sm.w[1];
+			samples.push_back(sm);
+		}
+	}
+	// along the line; at a shared edge the triangle being left comes first,
+	// so a jump between triangles (unsmoothed data) draws as a step
+	std::stable_sort(samples.begin(), samples.end(), [](const Sample& a, const Sample& b) {
+		if (a.d != b.d) return a.d < b.d;
+		return !a.entry && b.entry;
+	});
+
+	std::vector<unsigned int> nodes;
+	for (size_t s = 0; s < spans.size(); s++)
+		for (int c = 0; c < 3; c++) nodes.push_back(_pvolumes[3*spans[s].tri + c]);
+	std::sort(nodes.begin(), nodes.end());
+	nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+
+	size_t T = _ntimesteps;
+	std::vector<float> st, zt;
+	if (!readNodeSeries(_stageid, nodes, st)) return false;
+	if (_elevationAnimated)
+	{
+		if (!readNodeSeries(_zid, nodes, zt)) return false;
+	}
+	else
+	{
+		_status.push_back( nc_open(_state.swwfilename->c_str(), NC_NOWRITE, &_ncid) );
+		if (this->_statusHasError()) return false;
+		_status.push_back( nc_get_var_float(_ncid, _zid, _pz) );
+		_status.push_back( nc_close(_ncid) );
+		if (this->_statusHasError()) return false;
+		zt.resize(nodes.size());
+		for (size_t n = 0; n < nodes.size(); n++) zt[n] = _pz[nodes[n]];
+	}
+
+	// the sample list, with a NaN break wherever the line is off the mesh
+	const float nan = std::numeric_limits<float>::quiet_NaN();
+	std::vector<const Sample*> order;
+	std::vector<double> dist;
+	double reach = -1.0;   // furthest distance covered by a triangle so far
+	for (size_t i = 0; i < samples.size(); i++)
+	{
+		const Sample& sm = samples[i];
+		if (sm.entry && reach >= 0.0 && sm.d > reach + 1e-6 * (1.0 + aOut.length))
+		{
+			order.push_back(NULL);
+			dist.push_back(0.5 * (reach + sm.d));
+		}
+		order.push_back(&sm);
+		dist.push_back(sm.d);
+		if (!sm.entry && sm.d > reach) reach = sm.d;
+	}
+	size_t N = order.size();
+	aOut.dist.resize(N);
+	for (size_t i = 0; i < N; i++) aOut.dist[i] = (float)dist[i];
+	aOut.stage.assign(T * N, nan);
+	aOut.ground.assign(_elevationAnimated ? T * N : N, nan);
+	for (size_t i = 0; i < N; i++)
+	{
+		const Sample* sm = order[i];
+		if (!sm) continue;
+		size_t idx[3];
+		for (int c = 0; c < 3; c++)
+			idx[c] = std::lower_bound(nodes.begin(), nodes.end(), _pvolumes[3*sm->tri + c]) - nodes.begin();
+		for (size_t t = 0; t < T; t++)
+		{
+			double w = 0.0;
+			for (int c = 0; c < 3; c++) w += sm->w[c] * st[idx[c] * T + t];
+			aOut.stage[t * N + i] = (float)w;
+		}
+		if (_elevationAnimated)
+			for (size_t t = 0; t < T; t++)
+			{
+				double z = 0.0;
+				for (int c = 0; c < 3; c++) z += sm->w[c] * zt[idx[c] * T + t];
+				aOut.ground[t * N + i] = (float)z;
+			}
+		else
+		{
+			double z = 0.0;
+			for (int c = 0; c < 3; c++) z += sm->w[c] * zt[idx[c]];
+			aOut.ground[i] = (float)z;
+		}
+	}
 	return true;
 }
 

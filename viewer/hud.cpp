@@ -24,6 +24,11 @@
 osg::Vec4 COLORBAR_TEXT_COL(0.8, 0.8, 0.8, 1.0);
 
 
+// The graph panel (time series, hydrograph, section): its top kept below the
+// last status line (TSY - 12*DY in anugahud.cpp), its bottom above the filename.
+static const float GRAPH_Y = 410.0f;
+static const float GRAPH_H = 330.0f;
+
 // constructor
 HeadsUpDisplay::HeadsUpDisplay()
 	: _linegraph(NULL),
@@ -69,7 +74,7 @@ HeadsUpDisplay::HeadsUpDisplay()
 
    // state
    osg::StateSet *state = _projection->getOrCreateStateSet();
-   state->setRenderBinDetails(100, "RenderBin");   // above every overlay in the scene (flow 20-21, hydrograph line 22-23)
+   state->setRenderBinDetails(100, "RenderBin");   // above every overlay in the scene (flow 20-21, hydrograph and section lines 22-23)
    state->setMode(GL_DEPTH_TEST,osg::StateAttribute::OFF);
    state->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
 
@@ -315,10 +320,17 @@ void HeadsUpDisplay::update()
 		}
 
 		osg::FloatArray * fa = _graphdata._data.get();
-		if (fa && fa->size()>1)
+		if (_graphdata._profileX.size() > 1)
 		{
 			_linegraph = new LineGraph;
-			_xfm->addChild(_linegraph->setUpScene(_graphdata._title, _graphdata._unit, fa, _graphdata._timelength, osg::Vec3(16.0f, 490.0f, 0), osg::Vec2(ORTHO2D_WIDTH - 400, 400)));
+			_xfm->addChild(_linegraph->setUpProfile(_graphdata._title, _graphdata._profileX, _graphdata._profileSeries,
+				_graphdata._profileYMin, _graphdata._profileYMax, _graphdata._profileFillTop, _graphdata._profileFillBase,
+				osg::Vec3(16.0f, GRAPH_Y, 0), osg::Vec2(ORTHO2D_WIDTH - 400, GRAPH_H)));
+		}
+		else if (fa && fa->size()>1)
+		{
+			_linegraph = new LineGraph;
+			_xfm->addChild(_linegraph->setUpScene(_graphdata._title, _graphdata._unit, fa, _graphdata._timelength, osg::Vec3(16.0f, GRAPH_Y, 0), osg::Vec2(ORTHO2D_WIDTH - 400, GRAPH_H)));
 		}
 
 		_dirtytimeseries = false;
@@ -338,6 +350,23 @@ void HeadsUpDisplay::setTimeSeriesData(osg::ref_ptr<osg::FloatArray> aData, floa
 	_graphdata._timelength = aTimeLength;
 	_graphdata._title = aTitle;
 	_graphdata._unit = aUnit;
+	_graphdata._profileX.clear();
+	_graphdata._profileSeries.clear();
+}
+
+void HeadsUpDisplay::setProfileData(const std::string& aTitle, const std::vector<float>& aX,
+                                    const std::vector<LineGraph::Series>& aSeries, float aYMin, float aYMax,
+                                    int aFillTop, int aFillBase)
+{
+	_dirtytimeseries = true;
+	_graphdata._data = NULL;
+	_graphdata._title = aTitle;
+	_graphdata._profileX = aX;
+	_graphdata._profileSeries = aSeries;
+	_graphdata._profileYMin = aYMin;
+	_graphdata._profileYMax = aYMax;
+	_graphdata._profileFillTop = aFillTop;
+	_graphdata._profileFillBase = aFillBase;
 }
 
 

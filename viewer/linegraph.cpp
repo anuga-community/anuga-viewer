@@ -183,6 +183,139 @@ osg::Geode * LineGraph::setUpScene(const std::string & aLabel, const std::string
 }
 
 
+osg::Geode * LineGraph::setUpProfile(const std::string & aLabel, const std::vector<float> & aX,
+	const std::vector<Series> & aSeries, float aYMin, float aYMax,
+	int aFillTop, int aFillBase, const osg::Vec3 & aPos, const osg::Vec2 & aSize)
+{
+	assert(!_geode);
+	const float charTitle = 20.0f, charAxis = 15.0f, margin = 14.0f;
+	_geode = new osg::Geode;
+	osg::Vec3 pos = aPos;
+
+	// background panel, same as the time series graph
+	{
+		float panelH = aSize.y() + charTitle * 3.5f + margin * 2;
+		float panelW = aSize.x() + margin;
+		osg::Vec4 bgCol = COL_BACKGROUND;
+		_geode->addDrawable(createBackgroundRectangle(pos + osg::Vec3(-margin, charTitle * 2.2f + margin, 0), panelW, panelH, bgCol));
+	}
+
+	const float graphW = aSize.x() - margin * 2;
+	const float graphH = aSize.y() - margin * 2;
+
+	// title, and a key in each series' colour along the title row
+	{
+		osg::ref_ptr<osgText::Text> t = new osgText::Text;
+		_geode->addDrawable(t.get());
+		t->setColor(COL_TEXT); t->setFont(FONT_NAME); t->setCharacterSize(charTitle);
+		t->setPosition(pos); t->setText(aLabel);
+		float kx = graphW;
+		for (int s = (int)aSeries.size() - 1; s >= 0; s--)
+		{
+			osg::ref_ptr<osgText::Text> k = new osgText::Text;
+			_geode->addDrawable(k.get());
+			k->setColor(aSeries[s].colour); k->setFont(FONT_NAME); k->setCharacterSize(charAxis);
+			k->setAlignment(osgText::Text::RIGHT_BASE_LINE);
+			k->setPosition(pos + osg::Vec3(kx, 0, 0));
+			k->setText(aSeries[s].name);
+			kx -= 14.0f + k->getBoundingBox().xMax() - k->getBoundingBox().xMin();
+		}
+		pos.y() -= charTitle * 1.6f;
+	}
+
+	_geode->addDrawable(createGraphGrid(pos, graphW, graphH, const_cast<osg::Vec4&>(COL_GRID), 4));
+
+	float xmax = aX.empty() ? 1.0f : osg::maximum(aX.back(), 1e-6f);
+	float yr = osg::maximum(aYMax - aYMin, 1e-4f);
+	auto toScreen = [&](float x, float y) {
+		return pos + osg::Vec3(graphW * x / xmax, graphH * (y - aYMin) / yr - graphH, 0.0f);
+	};
+
+	// shading between two series (water over ground)
+	if (aFillTop >= 0 && aFillBase >= 0 && aFillTop < (int)aSeries.size() && aFillBase < (int)aSeries.size())
+	{
+		const std::vector<float>& top = aSeries[aFillTop].y;
+		const std::vector<float>& base = aSeries[aFillBase].y;
+		osg::Geometry* g = new osg::Geometry;
+		osg::Vec3Array* v = new osg::Vec3Array;
+		for (size_t i = 0; i + 1 < aX.size(); i++)
+		{
+			float t0 = top[i], t1 = top[i + 1], b0 = base[i], b1 = base[i + 1];
+			if (t0 != t0 || t1 != t1 || b0 != b0 || b1 != b1) continue;
+			if (t0 <= b0 && t1 <= b1) continue;
+			v->push_back(toScreen(aX[i], b0)); v->push_back(toScreen(aX[i + 1], b1));
+			v->push_back(toScreen(aX[i + 1], osg::maximum(t1, b1))); v->push_back(toScreen(aX[i], osg::maximum(t0, b0)));
+		}
+		if (!v->empty())
+		{
+			g->setVertexArray(v);
+			osg::Vec4Array* c = new osg::Vec4Array;
+			osg::Vec4 col = aSeries[aFillTop].colour; col.a() = 0.35f;
+			c->push_back(col);
+			g->setColorArray(c, osg::Array::BIND_OVERALL);
+			g->addPrimitiveSet(new osg::DrawArrays(GL_QUADS, 0, v->size()));
+			osg::StateSet* ss = g->getOrCreateStateSet();
+			ss->setMode(GL_BLEND, osg::StateAttribute::ON);
+			ss->setAttribute(new osg::BlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA));
+			_geode->addDrawable(g);
+		}
+	}
+
+	// the series: segments only between neighbouring samples that both have a value
+	for (size_t s = 0; s < aSeries.size(); s++)
+	{
+		const Series& sr = aSeries[s];
+		osg::Geometry* g = new osg::Geometry;
+		osg::Vec3Array* v = new osg::Vec3Array;
+		for (size_t i = 0; i + 1 < aX.size() && i + 1 < sr.y.size(); i++)
+		{
+			float y0 = sr.y[i], y1 = sr.y[i + 1];
+			if (y0 != y0 || y1 != y1) continue;
+			if (!sr.dashed) { v->push_back(toScreen(aX[i], y0)); v->push_back(toScreen(aX[i + 1], y1)); continue; }
+			// dashes 8 px on, 6 px off, measured along the drawn line
+			osg::Vec3 p0 = toScreen(aX[i], y0), p1 = toScreen(aX[i + 1], y1);
+			float L = (p1 - p0).length();
+			for (float a = 0.0f; a < L; a += 14.0f)
+			{
+				float b = osg::minimum(a + 8.0f, L);
+				v->push_back(p0 + (p1 - p0) * (a / L)); v->push_back(p0 + (p1 - p0) * (b / L));
+			}
+		}
+		if (v->empty()) continue;
+		g->setVertexArray(v);
+		osg::Vec4Array* c = new osg::Vec4Array;
+		c->push_back(sr.colour);
+		g->setColorArray(c, osg::Array::BIND_OVERALL);
+		g->addPrimitiveSet(new osg::DrawArrays(GL_LINES, 0, v->size()));
+		g->getOrCreateStateSet()->setAttribute(new osg::LineWidth(sr.width));
+		_geode->addDrawable(g);
+	}
+
+	// axis labels: level at top and bottom left, length along the line bottom right
+	char buf[64];
+	const float ys[2] = { aYMax, aYMin };
+	for (int e = 0; e < 2; e++)
+	{
+		snprintf(buf, sizeof(buf), "%.2f m", ys[e]);
+		osg::ref_ptr<osgText::Text> t = new osgText::Text;
+		_geode->addDrawable(t.get());
+		t->setColor(COL_TEXT); t->setFont(FONT_NAME); t->setCharacterSize(charAxis);
+		t->setPosition(pos + osg::Vec3(0, e == 0 ? charAxis * 0.4f : -graphH - charAxis * 1.2f, 0));
+		t->setText(buf);
+	}
+	snprintf(buf, sizeof(buf), "%.1f m along the line", xmax);
+	osg::ref_ptr<osgText::Text> t = new osgText::Text;
+	_geode->addDrawable(t.get());
+	t->setColor(COL_TEXT); t->setFont(FONT_NAME); t->setCharacterSize(charAxis);
+	t->setAlignment(osgText::Text::RIGHT_BASE_LINE);
+	t->setPosition(pos + osg::Vec3(graphW, -graphH - charAxis * 1.2f, 0));
+	t->setText(buf);
+
+	_geode->setName("linegraph");
+	return _geode;
+}
+
+
 osg::Geometry* LineGraph::createGraphGrid(const osg::Vec3& pos, const float width, const float height, osg::Vec4& color, int numHLines)
 {
     osg::Geometry* geometry = new osg::Geometry;

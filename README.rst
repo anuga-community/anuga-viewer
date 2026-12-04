@@ -82,6 +82,9 @@ Mouse Controls
 | Ctrl + Alt + left-click, twice       | Flow hydrograph across the line      |
 |                                      | between the two points               |
 +--------------------------------------+--------------------------------------+
+| Ctrl + Shift + left-click            | Add a section point: ground and      |
+|                                      | water along the line                 |
++--------------------------------------+--------------------------------------+
 | Click anywhere (no Shift)            | Hide timeseries plot                 |
 +--------------------------------------+--------------------------------------+
 
@@ -284,6 +287,9 @@ Command-Line Options
 +------------------------------+----------------------------------------------+
 | ``-hydroline x0,y0,x1,y1``   | Flow hydrograph across this line, in the     |
 |                              | .sww's own x/y (as Ctrl+Alt+clicking ends)   |
++------------------------------+----------------------------------------------+
+| ``-sectionline x0,y0,x1,y1`` | Section along this line (more points:        |
+|                              | ``,x2,y2,...``), in the .sww's own x/y       |
 +------------------------------+----------------------------------------------+
 | ``-transparent``             | Transparent background; screenshots written  |
 |                              | as PNG with alpha (toggle with ``B``)        |

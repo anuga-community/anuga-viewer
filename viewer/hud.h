@@ -15,6 +15,7 @@
 #include <osgText/Font>
 #include <osgText/Text>
 #include <osgViewer/Viewer>
+#include "linegraph.h"
 
 // A resolution-independent canvas for our HUD layout
 #define ORTHO2D_WIDTH 1280
@@ -88,6 +89,14 @@ public:
 		 */
 		void setTimeSeriesData(osg::ref_ptr<osg::FloatArray> aData, float aTimeLength, std::string aTitle, std::string aUnit = "m");
 
+		/**
+		 * Show a profile graph (levels against distance along a line) in the
+		 * graph panel, replacing any time series.  An empty aX clears it.
+		 */
+		void setProfileData(const std::string& aTitle, const std::vector<float>& aX,
+		                    const std::vector<LineGraph::Series>& aSeries, float aYMin, float aYMax,
+		                    int aFillTop, int aFillBase);
+
 protected:
 	/**
 	 * Add a text button to the HUD.
@@ -123,6 +132,11 @@ protected:
 		float _timelength;
 		std::string _title;
 		std::string _unit;
+		// a profile instead of a time series, when _profileX is not empty
+		std::vector<float> _profileX;
+		std::vector<LineGraph::Series> _profileSeries;
+		float _profileYMin, _profileYMax;
+		int _profileFillTop, _profileFillBase;
 	};
 
 	struct StatusData

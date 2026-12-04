@@ -1,6 +1,13 @@
 #ifndef LINEGRAPH_H_
 #define LINEGRAPH_H_
 
+#include <vector>
+#include <string>
+#include <osg/Geode>
+#include <osg/Geometry>
+#include <osg/Array>
+#include <osg/BoundingBox>
+
 /**
  * Class to show a line graph of a 1D array.
  */
@@ -15,6 +22,26 @@ public:
      *        all data
 	 */
 	osg::Geode * setUpScene(const std::string & aLabel, const std::string & aUnit, const osg::FloatArray * aData, float aTimeLength, const osg::Vec3 & aPos, const osg::Vec2 & aSize);
+
+	/** One line of a profile graph; NaN values leave a gap. */
+	struct Series
+	{
+		std::string name;
+		std::vector<float> y;
+		osg::Vec4 colour;
+		float width;
+		bool dashed;
+	};
+
+	/**
+	 * A profile: several series against distance along a line (x, metres),
+	 * on a fixed y range so the graph does not jump as it animates.  The
+	 * area between series aFillTop and aFillBase (indices, -1 for none) is
+	 * shaded where both have values and the top is higher.
+	 */
+	osg::Geode * setUpProfile(const std::string & aLabel, const std::vector<float> & aX,
+	                          const std::vector<Series> & aSeries, float aYMin, float aYMax,
+	                          int aFillTop, int aFillBase, const osg::Vec3 & aPos, const osg::Vec2 & aSize);
 
 	/**
 	 * Get the linegraph's geode
