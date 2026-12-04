@@ -109,8 +109,12 @@ jobs:
   # -----------------------------------------------------------------------
   # macOS — produces a .app bundle in a DMG
   # -----------------------------------------------------------------------
+  # Pinned rather than macos-latest: the bundled Homebrew libraries target the
+  # OS they are installed on, so building on the oldest supported image keeps
+  # the DMG usable on that release and later. It also stops the build moving
+  # to a new OS image without a change here.
   build-macos:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
 
