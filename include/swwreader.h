@@ -165,6 +165,36 @@ public:
     virtual float getActualMaxSpeed();
     virtual float getActualMaxMomentum();
 
+    /** One wet triangle's flow, for the velocity arrows and streamlines. */
+    struct FlowSample
+    {
+        float x, y, z;   /**< centroid in model coordinates (z = water surface) */
+        float u, v;      /**< depth-averaged velocity, m/s */
+    };
+
+    /**
+     * The flow at the timestep loaded by the last loadStageVertexArray(), one
+     * sample per triangle at least minDepth metres deep.  Reads the same data
+     * the water surface is drawn from (centroid values in the centroid modes,
+     * else the average of the three vertices).  Returns false when the file
+     * holds no momentum.
+     */
+    virtual bool getFlowSamples(std::vector<FlowSample>& out, float minDepth);
+
+    /** x/y extent of the whole mesh in model coordinates. */
+    virtual void getModelXYBounds(float& xmin, float& xmax, float& ymin, float& ymax);
+
+    /** Model units per metre (x, y and z share it). */
+    virtual float getModelScale() { return _scale; }
+
+    /**
+     * A speed to size velocity arrows by that does not change from frame to
+     * frame: the 95th percentile of the peak speed over the run (the ANUGA GUI's rule), so one
+     * spike does not shrink every other arrow.  Falls back to the speed
+     * colour scale's maximum when no peak speeds are available.
+     */
+    virtual float getFlowReferenceSpeed();
+
     /**
      * Scan a sample of timesteps to find the min/max stage over wet cells.
      * Used to auto-set the CM_STAGE colour range at startup.
@@ -299,6 +329,7 @@ protected:
     // per-vertex maxima over all timesteps (computed once at load)
     float *_pmaxdepth;      /**< max(stage - bed, 0) */
     float *_pmaxstage;      /**< max absolute stage */
+    float _flowRefSpeed;    /**< cached getFlowReferenceSpeed(), <0 until computed */
     float *_pmaxspeed;      /**< max speed = |momentum|/depth, wet cells only */
     float *_pmaxmomentum;   /**< max momentum magnitude */
 

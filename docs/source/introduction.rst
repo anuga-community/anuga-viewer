@@ -91,6 +91,10 @@ Display
      - Toggle lighting
    * - i
      - Cycle information HUD: full → minimal (title + time only) → off
+   * - u
+     - Cycle velocity overlay: off → arrows → streamlines
+   * - n / N
+     - Fewer / more velocity arrows or streamlines (spacing on screen)
    * - h
      - Toggle help panel (key binding reference)
    * - Shift + arrow keys
@@ -324,6 +328,13 @@ Command-Line Options
      - Disable skybox
    * - ``-force``
      - Load even if the file looks too large for free memory
+   * - ``-flow arrows|streamlines``
+     - Start with velocity arrows or streamlines shown.  Toggle at runtime
+       with ``u``.
+   * - ``-flowspacing <px>``
+     - Screen pixels between arrows (default 36; streamlines are half that
+       apart).  The spacing is on screen, so zooming in shows more, finer
+       arrows.  Change at runtime with ``n`` / ``N``.
    * - ``-transparent``
      - Transparent background: no sky, zero-alpha clear colour, screenshots
        written as PNG with alpha.  Toggle at runtime with ``B``.

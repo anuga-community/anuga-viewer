@@ -11,6 +11,7 @@
 #include <string>
 #include <fstream>
 #include <vector>
+#include <algorithm>
 #include <netcdf.h>
 #include <osg/Notify>
 
@@ -145,6 +146,7 @@ SWWReader::SWWReader(const std::string& filename) :
 	_zoffset(0),
 	_pmaxdepth(NULL),
 	_pmaxstage(NULL),
+	_flowRefSpeed(-1.0f),
 	_pmaxspeed(NULL),
 	_pmaxmomentum(NULL),
 	_elevationAnimated(false),
@@ -383,6 +385,93 @@ float SWWReader::getActualMaxMomentum()
 	for (size_t i = 0; i < _npoints; i++) if (_pmaxmomentum[i] > v) v = _pmaxmomentum[i];
 	return v;
 }
+
+bool SWWReader::getFlowSamples(std::vector<FlowSample>& out, float minDepth)
+{
+	out.clear();
+	if (!_pvolumes || !_px || !_py || _nvolumes == 0) return false;
+
+	// the same source loadStageVertexArray() used for this timestep
+	bool useCentroid = (_dataMode != DM_VERTEX) && _hasCentroidData;
+	bool centroidMom = useCentroid && _pstage_c && _pxmomentum_c && _pymomentum_c &&
+	                   _xmomentumid_c >= 0 && _ymomentumid_c >= 0;
+	bool vertexMom   = _pstage && _pxmomentum && _pymomentum && _pz;
+	if (!centroidMom && !vertexMom) return false;
+
+	out.reserve(_nvolumes / 2);
+	for (size_t it = 0; it < _nvolumes; it++)
+	{
+		unsigned int a = _pvolumes[3*it+0], b = _pvolumes[3*it+1], c = _pvolumes[3*it+2];
+		float stage, bed, uh, vh;
+		if (centroidMom)
+		{
+			stage = _pstage_c[it];
+			bed   = _pz_c ? _pz_c[it] : (_pz[a] + _pz[b] + _pz[c]) / 3.0f;
+			uh    = _pxmomentum_c[it];
+			vh    = _pymomentum_c[it];
+		}
+		else
+		{
+			stage = (_pstage[a] + _pstage[b] + _pstage[c]) / 3.0f;
+			bed   = (_pz[a] + _pz[b] + _pz[c]) / 3.0f;
+			uh    = (_pxmomentum[a] + _pxmomentum[b] + _pxmomentum[c]) / 3.0f;
+			vh    = (_pymomentum[a] + _pymomentum[b] + _pymomentum[c]) / 3.0f;
+		}
+		float depth = stage - bed;
+		if (!(depth >= minDepth) || depth <= 0.0f) continue;
+
+		FlowSample s;
+		s.x = ((_px[a] + _px[b] + _px[c]) / 3.0f - _xoffset) * _scale - _xcenter;
+		s.y = ((_py[a] + _py[b] + _py[c]) / 3.0f - _yoffset) * _scale - _ycenter;
+		s.z = (stage - _zoffset) * _scale - _zcenter;
+		s.u = uh / depth;
+		s.v = vh / depth;
+		if (!(s.u == s.u) || !(s.v == s.v)) continue;   // NaN guard
+		out.push_back(s);
+	}
+	return true;
+}
+
+
+void SWWReader::getModelXYBounds(float& xmin, float& xmax, float& ymin, float& ymax)
+{
+	xmin = ymin = 1e30f;
+	xmax = ymax = -1e30f;
+	if (!_px || !_py) { xmin = xmax = ymin = ymax = 0.0f; return; }
+	for (size_t i = 0; i < _npoints; i++)
+	{
+		float x = (_px[i] - _xoffset) * _scale - _xcenter;
+		float y = (_py[i] - _yoffset) * _scale - _ycenter;
+		if (x < xmin) xmin = x;
+		if (x > xmax) xmax = x;
+		if (y < ymin) ymin = y;
+		if (y > ymax) ymax = y;
+	}
+}
+
+
+float SWWReader::getFlowReferenceSpeed()
+{
+	if (_flowRefSpeed > 0.0f) return _flowRefSpeed;
+	float ref = 0.0f;
+	if (_pmaxspeed && _npoints > 0)
+	{
+		std::vector<float> v;
+		v.reserve(_npoints);
+		for (size_t i = 0; i < _npoints; i++)
+			if (_pmaxspeed[i] > 1e-6f && _pmaxspeed[i] == _pmaxspeed[i]) v.push_back(_pmaxspeed[i]);
+		if (!v.empty())
+		{
+			size_t k = (size_t)(0.95 * (v.size() - 1));
+			std::nth_element(v.begin(), v.begin() + k, v.end());
+			ref = v[k];
+		}
+	}
+	if (!(ref > 0.0f)) ref = _state.speedmax > 0.0f ? _state.speedmax : 1.0f;
+	_flowRefSpeed = ref;
+	return ref;
+}
+
 
 bool SWWReader::loadBedslopeVertexArray(unsigned int aIndex)
 {
@@ -1137,6 +1226,7 @@ void SWWReader::clear()
 	SAFE_DELETE_ARRAY(_pmaxdepth);
 	SAFE_DELETE_ARRAY(_pmaxstage);
 	SAFE_DELETE_ARRAY(_pmaxspeed);
+	_flowRefSpeed = -1.0f;
 	SAFE_DELETE_ARRAY(_pmaxmomentum);
 
 	SAFE_DELETE_ARRAY(_pstage_c);

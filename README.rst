@@ -138,6 +138,10 @@ Display
 +--------------------+--------------------------------------------------------+
 | i                  | Cycle HUD: full → minimal (title + time only) → off    |
 +--------------------+--------------------------------------------------------+
+| u                  | Cycle velocity overlay: off → arrows → streamlines     |
++--------------------+--------------------------------------------------------+
+| n / N              | Fewer / more velocity arrows or streamlines            |
++--------------------+--------------------------------------------------------+
 | Shift + arrows     | Pan camera (useful on touchpads)                       |
 +--------------------+--------------------------------------------------------+
 | x                  | Reset camera to default position                       |
@@ -268,6 +272,12 @@ Command-Line Options
 | ``-nosky``                   | Disable skybox                               |
 +------------------------------+----------------------------------------------+
 | ``-force``                   | Load even if too large for free memory       |
++------------------------------+----------------------------------------------+
+| ``-flow arrows|streamlines``  | Start with velocity arrows or streamlines    |
+|                              | shown (toggle with ``u``)                    |
++------------------------------+----------------------------------------------+
+| ``-flowspacing <px>``        | Screen pixels between arrows (default 36;    |
+|                              | streamlines half that; ``n`` / ``N``)        |
 +------------------------------+----------------------------------------------+
 | ``-transparent``             | Transparent background; screenshots written  |
 |                              | as PNG with alpha (toggle with ``B``)        |

@@ -43,6 +43,8 @@ public:
 	virtual bool toggleCentroid() { bool v = _toggleCentroid; _toggleCentroid = false; return v; }
 	virtual bool checkToggleHelp() { bool v = _toggleHelp; _toggleHelp = false; return v; }
 	virtual bool toggleTransparent() { bool v = _toggleTransparent; _toggleTransparent = false; return v; }
+	virtual bool checkCycleFlow() { bool v = _cycleFlow; _cycleFlow = false; return v; }
+	virtual int  flowDensityNudge() { int v = _flowDensityNudge; _flowDensityNudge = 0; return v; }
 	virtual bool checkWriteFrame() { bool curr = _writeframe; _writeframe = false; return curr;	}
 	virtual bool checkReturnOrigin() { bool curr = _return_origin; _return_origin = false; return curr;	}
 	virtual bool checkMouseClicked() { bool curr = _mouseclicked; _mouseclicked = false; return curr;	}
@@ -96,6 +98,8 @@ private:
 	bool _toggleCentroid;	/**< true = toggle vertex/centroid data source */
 	bool _toggleHelp;		/**< true = toggle help panel */
 	bool _toggleTransparent;	/**< true = toggle transparent background */
+	bool _cycleFlow;		/**< true = cycle velocity arrows / streamlines / off */
+	int  _flowDensityNudge;	/**< +1 = denser arrows/streamlines, -1 = sparser */
 };
 
 #endif  // KEYBOARDEVENTHANDLER_H

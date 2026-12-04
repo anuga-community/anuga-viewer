@@ -41,6 +41,8 @@ KeyboardEventHandler::KeyboardEventHandler( int nTimesteps, float tps)	:
    _toggleCentroid = false;
    _toggleHelp     = false;
    _toggleTransparent = false;
+   _cycleFlow = false;
+   _flowDensityNudge = 0;
 }
 
 
@@ -53,6 +55,8 @@ void KeyboardEventHandler::getAppUsage(osg::ApplicationUsage& usage)
     usage.addKeyboardMouseBinding("c","Toggle steep surface triangle culling");
     usage.addKeyboardMouseBinding("g","Toggle grid");
     usage.addKeyboardMouseBinding("i","Toggle information HUD");
+    usage.addKeyboardMouseBinding("u","Cycle velocity overlay: off / arrows / streamlines");
+    usage.addKeyboardMouseBinding("n/N","Fewer / more velocity arrows or streamlines (spacing on screen)");
 	usage.addKeyboardMouseBinding("w","Cycle wireframe modes");
     usage.addKeyboardMouseBinding("1","Toggle recording.");
     usage.addKeyboardMouseBinding("2","Toggle playback of recorded information");
@@ -282,6 +286,18 @@ bool KeyboardEventHandler::handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIAc
 
 				case 'B':
 					_toggleTransparent = true;
+					return true;
+
+				case 'u':
+					_cycleFlow = true;
+					return true;
+
+				case 'n':
+					_flowDensityNudge = -1;
+					return true;
+
+				case 'N':
+					_flowDensityNudge = +1;
 					return true;
 
 				case '1':

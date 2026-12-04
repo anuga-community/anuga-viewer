@@ -4,7 +4,7 @@
 //
 // Left column (x=20, left-aligned, top-down below title):
 //   wireframe, culling, color, wetdepth, data, mode, vscale, grid, recorder,
-//   background
+//   background, flow (velocity overlay)
 // Filename row (x=20, left-aligned): bottom of screen, stretches freely right.
 //
 // Row spacing 38px.  First row 44px below title baseline (y ≈ 940), filename y=20.
@@ -30,6 +30,7 @@ AnugaHUD::AnugaHUD() :
 	addStatusLine("culling",   "(c) culling",    left, osg::Vec3(LX, TSY - 7*DY, 0));
 	addStatusLine("recorder",  "(1) recorder",   left, osg::Vec3(LX, TSY - 8*DY, 0));
 	addStatusLine("background","(B) background", left, osg::Vec3(LX, TSY - 9*DY, 0));
+	addStatusLine("flow",      "(u) velocity",   left, osg::Vec3(LX, TSY - 10*DY, 0));
 
 	// Filename — bottom row, stretches freely right
 	addStatusLine("filename",  "filename",       left, osg::Vec3(LX, FY, 0));
@@ -37,10 +38,11 @@ AnugaHUD::AnugaHUD() :
 	_status_switch->addChild(left);
 
 	// ---- Help panel (shown on 'h') ----------------------------------------
-	// Positioned to the right of the controls column.
+	// Positioned in the right half, clear of the status column (which grows
+	// long with the velocity line).
 	// Two sub-columns: keys right-aligned at HX_KEY, descriptions left-aligned at HX_DESC.
-	static const float HX_KEY  = 490.0f;
-	static const float HX_DESC = 510.0f;
+	static const float HX_KEY  = 760.0f;
+	static const float HX_DESC = 780.0f;
 	static const float HY      = TSY;          // top of first line, same as controls
 
 	static const osg::Vec4 WHITE(1.0f, 1.0f, 1.0f, 1.0f);
@@ -62,6 +64,8 @@ AnugaHUD::AnugaHUD() :
 			"t\n"
 			"g\n"
 			"i\n"
+			"u\n"
+			"n / N\n"
 			"q\n"
 			"b\n"
 			"c\n"
@@ -85,14 +89,16 @@ AnugaHUD::AnugaHUD() :
 			"Pause / resume\n"
 			"Cycle colour mode fwd / back\n"
 			"Colour scale right endpoint +/-20%\n"
-			"Colour scale left endpoint +/-20%  (stage modes)\n"
-			"Pan colour scale range  (stage modes)\n"
+			"Colour scale left end +/-20% (stage)\n"
+			"Pan colour scale range (stage)\n"
 			"Shallow-water opacity threshold\n"
 			"Vertical exaggeration x1.5\n"
 			"Cycle wireframe\n"
-			"Cycle view mode  (bedslope / OSM / satellite)\n"
+			"View: bedslope / OSM / satellite\n"
 			"Cycle grid / colorbar\n"
 			"Cycle HUD  (full / minimal / off)\n"
+			"Velocity: off / arrows / streamlines\n"
+			"Fewer / more arrows or streamlines\n"
 			"Toggle vertex / centroid / faceted data\n"
 			"Backface culling\n"
 			"Steep-triangle culling\n"

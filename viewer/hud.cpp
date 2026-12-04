@@ -69,7 +69,7 @@ HeadsUpDisplay::HeadsUpDisplay()
 
    // state
    osg::StateSet *state = _projection->getOrCreateStateSet();
-   state->setRenderBinDetails(12, "RenderBin");
+   state->setRenderBinDetails(100, "RenderBin");   // above every overlay in the scene (flow 20-21)
    state->setMode(GL_DEPTH_TEST,osg::StateAttribute::OFF);
    state->setMode( GL_LIGHTING, osg::StateAttribute::OFF );
 
