@@ -27,6 +27,8 @@ Mouse Controls
      - Toggle between **colour** mode (water coloured by data) and **landscape** mode (bedslope texture / aerial image)
    * - Shift + left-click
      - Show timeseries plot for the clicked triangle (wet or dry)
+   * - Ctrl + Alt + left-click, twice
+     - Flow hydrograph across the line between the two points
    * - Click anywhere (no Shift)
      - Hide timeseries plot
 
@@ -244,6 +246,25 @@ The graph updates automatically when you change colour mode with ``v`` or
 Click anywhere **without** Shift to dismiss the graph.
 
 
+Flow Hydrograph
+---------------
+
+Hold **Ctrl** and **Alt** and left-click two points to draw a line (magenta) and plot the
+flow through it over the whole run.  The flow is computed the way anuga_core's
+``get_flow_through_cross_section()`` computes it: every triangle the line
+crosses adds the length of line inside it times its momentum (averaged over
+its three vertices) across the line.  It is shown in m³/s, or in L/s while it
+stays under 1 m³/s.  Flow is **positive** when it crosses from the line's left
+to its right, looking from the first point to the second, so a negative peak
+means the water runs the other way.  The status line gives the peak and the
+number of triangles crossed, and the terminal prints the whole series
+(``time_s,flow_m3_s``) with the line's two ends, ready to copy.
+
+A third Ctrl+Alt+click starts a new line.  A plain click removes the line
+and its graph.  ``-hydroline x0,y0,x1,y1`` sets the line at start-up, in the
+.sww's own x/y.
+
+
 Vertical Exaggeration
 ---------------------
 
@@ -337,6 +358,9 @@ Command-Line Options
        apart).  The spacing is on screen, so zooming in shows more, finer
        arrows.  Change at runtime with ``n`` (loops round back to the
        default) or ``N`` (the other way).
+   * - ``-hydroline x0,y0,x1,y1``
+     - Flow hydrograph across this line, in the .sww's own x/y (the same as
+       Ctrl+Alt+clicking its two ends).
    * - ``-transparent``
      - Transparent background: no sky, zero-alpha clear colour, screenshots
        written as PNG with alpha.  Toggle at runtime with ``B``.

@@ -31,6 +31,7 @@ AnugaHUD::AnugaHUD() :
 	addStatusLine("recorder",  "(1) recorder",   left, osg::Vec3(LX, TSY - 8*DY, 0));
 	addStatusLine("background","(B) background", left, osg::Vec3(LX, TSY - 9*DY, 0));
 	addStatusLine("flow",      "(u) velocity",   left, osg::Vec3(LX, TSY - 10*DY, 0));
+	addStatusLine("hydrograph","(Ctrl+Alt+click) hydrograph", left, osg::Vec3(LX, TSY - 11*DY, 0));
 
 	// Filename — bottom row, stretches freely right
 	addStatusLine("filename",  "filename",       left, osg::Vec3(LX, FY, 0));
@@ -39,7 +40,7 @@ AnugaHUD::AnugaHUD() :
 
 	// ---- Help panel (shown on 'h') ----------------------------------------
 	// Positioned in the right half, clear of the status column (which grows
-	// long with the velocity line).
+	// long with the velocity and hydrograph lines).
 	// Two sub-columns: keys right-aligned at HX_KEY, descriptions left-aligned at HX_DESC.
 	static const float HX_KEY  = 760.0f;
 	static const float HX_DESC = 780.0f;
@@ -75,6 +76,7 @@ AnugaHUD::AnugaHUD() :
 			"1 / 2 / 3\n"
 			"O\n"
 			"Shift+LMB\n"
+			"Ctrl+Alt+click x2\n"
 			"Shift+arrows\n"
 			"Escape"
 		);
@@ -108,6 +110,7 @@ AnugaHUD::AnugaHUD() :
 			"Record / play / save camera path\n"
 			"Screenshot\n"
 			"Show timeseries for clicked point\n"
+			"Draw a line: flow hydrograph across it\n"
 			"Pan camera\n"
 			"Quit"
 		);

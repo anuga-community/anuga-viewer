@@ -41,6 +41,8 @@
 #include <state.h>
 #include <watersurface.h>
 #include <flowoverlay.h>
+#include <osg/LineWidth>
+#include <osg/Depth>
 #include <customargumentparser.h>
 
 #include <sstream>
@@ -252,6 +254,56 @@ private:
  * Apply the background state: transparent means a zero-alpha clear colour and
  * the skybox switched off, opaque restores both.
  */
+// The line a flow hydrograph is pulled across (Ctrl+Alt+click two points): a
+// magenta line with a dark halo and a tick at each end, lifted clear of the
+// surface it was picked on.  Empty when no line is set.
+static osg::Geode* makeHydroMarker()
+{
+	osg::Geode* g = new osg::Geode;
+	g->setName("hydrographline");
+	osg::StateSet* ss = g->getOrCreateStateSet();
+	ss->setMode(GL_LIGHTING, osg::StateAttribute::OFF | osg::StateAttribute::OVERRIDE);
+	ss->setMode(GL_BLEND, osg::StateAttribute::OFF);
+	ss->setTextureMode(0, GL_TEXTURE_2D, osg::StateAttribute::OFF | osg::StateAttribute::OVERRIDE);
+	ss->setTextureMode(1, GL_TEXTURE_2D, osg::StateAttribute::OFF | osg::StateAttribute::OVERRIDE);
+	return g;
+}
+
+static void setHydroMarker(osg::Geode* g, const std::vector<osg::Vec3>& pts, float lift, float tick)
+{
+	g->removeDrawables(0, g->getNumDrawables());
+	if (pts.empty()) return;
+	osg::ref_ptr<osg::Vec3Array> v = new osg::Vec3Array;
+	for (size_t k = 0; k < pts.size(); k++)
+	{
+		osg::Vec3 p = pts[k] + osg::Vec3(0, 0, lift);
+		v->push_back(p - osg::Vec3(tick, 0, 0)); v->push_back(p + osg::Vec3(tick, 0, 0));
+		v->push_back(p - osg::Vec3(0, tick, 0)); v->push_back(p + osg::Vec3(0, tick, 0));
+		if (k + 1 < pts.size()) { v->push_back(p); v->push_back(pts[k + 1] + osg::Vec3(0, 0, lift)); }
+	}
+	const float widths[2] = { 5.0f, 2.5f };
+	const osg::Vec4 colours[2] = { osg::Vec4(0, 0, 0, 1), osg::Vec4(1.0f, 0.2f, 1.0f, 1) };
+	for (int pass = 0; pass < 2; pass++)
+	{
+		osg::Geometry* geom = new osg::Geometry;
+		geom->setVertexArray(v.get());
+		osg::Vec4Array* c = new osg::Vec4Array;
+		c->push_back(colours[pass]);
+		geom->setColorArray(c, osg::Array::BIND_OVERALL);
+		geom->addPrimitiveSet(new osg::DrawArrays(osg::PrimitiveSet::LINES, 0, v->size()));
+		osg::StateSet* ss = geom->getOrCreateStateSet();
+		ss->setAttributeAndModes(new osg::LineWidth(widths[pass]), osg::StateAttribute::ON);
+		ss->setRenderBinDetails(22 + pass, "RenderBin");
+		if (pass == 1)
+		{
+			osg::Depth* d = new osg::Depth;
+			d->setFunction(osg::Depth::LEQUAL);
+			ss->setAttributeAndModes(d, osg::StateAttribute::ON);
+		}
+		g->addDrawable(geom);
+	}
+}
+
 static void applyBackground(CustomViewer& viewer, osg::Switch * sky_switch,
                             bool transparent)
 {
@@ -400,6 +452,8 @@ int main( int argc, char **argv )
          "  -flow arrows|streamlines      Start with velocity arrows or streamlines shown (key u)\n"
          "  -flowspacing <px>             Screen pixels between arrows (streamlines half\n"
          "                                that); they follow the zoom (default 36; keys n / N)\n"
+         "  -hydroline x0,y0,x1,y1        Flow hydrograph across this line, in the .sww's\n"
+         "                                own x/y (same as Ctrl+Alt+clicking the two ends)\n"
          "  -movie <dir>                  Export frames to directory (use with .swm)\n"
          "  -loop                         Loop .swm playback\n"
          "  -version                      Print revision number\n"
@@ -435,6 +489,8 @@ int main( int argc, char **argv )
          "  O              Screenshot\n"
          "  Shift+arrows   Pan camera\n"
          "  Shift+LMB      Show timeseries for clicked point\n"
+         "  Ctrl+Alt+LMB   Click two points: flow hydrograph across the line between them\n"
+         "                 (m3/s, or L/s under 1 m3/s; positive = left to right)\n"
          "  Escape         Quit\n";
       return 0;
    }
@@ -629,6 +685,8 @@ int main( int argc, char **argv )
 	  float flowspacing;
 	  if (arguments.read("-flowspacing", flowspacing)) flow->setSpacing(flowspacing);
    }
+   std::string hydrolinestr;   // -hydroline x0,y0,x1,y1, applied once the mesh is loaded
+   arguments.read("-hydroline", hydrolinestr);
 
    // Heads Up Display (text overlay)
    g_hud = new AnugaHUD();
@@ -642,6 +700,7 @@ int main( int argc, char **argv )
 	g_hud->setStatus("wireframe", "off");
 	g_hud->setStatus("color", "blue");
 	g_hud->setStatus("flow", flow->statusText());
+	g_hud->setStatus("hydrograph", "Ctrl+Alt+click two points");
 	g_hud->setStatus("data", sww->hasCentroidData() ? "vertex" : "vertex (only)");
 	// texMode indexes into texModes[]; always start at 0 (colour, no bedslope texture).
 	int texMode = 0;
@@ -682,11 +741,92 @@ int main( int argc, char **argv )
    model->addChild( bedslope->get() );
    model->addChild( water->get() );
    model->addChild( flow->get() );
+   osg::Geode* hydroMarker = makeHydroMarker();
+   model->addChild( hydroMarker );
+   std::vector<osg::Vec3> hydroPts;   // Ctrl+Alt+clicked line, model coordinates
+   bool hydroShown = false;           // the graph shows the line's hydrograph
+
+   // Add a point to the hydrograph line; at the second, pull the hydrograph.
+   auto addHydroPoint = [&](const osg::Vec3& linePt)
+   {
+				if (hydroPts.size() >= 2) hydroPts.clear();
+				hydroPts.push_back(linePt);
+				float sc = sww->getModelScale();
+				float xmn, xmx, ymn, ymx;
+				sww->getModelXYBounds(xmn, xmx, ymn, ymx);
+				float tick = 0.003f * osg::maximum(xmx - xmn, ymx - ymn);   // half-width of the cross at each point
+				setHydroMarker(hydroMarker, hydroPts, 0.05f * sc, tick);
+				if (hydroPts.size() == 1)
+					g_hud->setStatus("hydrograph", "first point set, Ctrl+Alt+click the second");
+				else
+				{
+					osg::ref_ptr<osg::FloatArray> q = new osg::FloatArray;
+					size_t crossed = 0;
+					if (!sww->getFlowThroughLine(hydroPts, q, crossed))
+					{
+						g_hud->setStatus("hydrograph", crossed ? "no velocity in this file" : "the line crosses no triangle");
+						g_hud->setTimeSeriesData(new osg::FloatArray, 1.0f, "", "");
+						hydroShown = false;
+					}
+					else
+					{
+						// L/s while the flow stays under 1 m3/s, as in the ANUGA GUI
+						float peak = 0.0f;
+						for (size_t i = 0; i < q->size(); i++) if (fabs((*q)[i]) > fabs(peak)) peak = (*q)[i];
+						bool litres = fabs(peak) < 1.0f;
+						osg::ref_ptr<osg::FloatArray> shown = new osg::FloatArray(*q);
+						if (litres) for (size_t i = 0; i < shown->size(); i++) (*shown)[i] *= 1000.0f;
+						const char* unit = litres ? "L/s" : "m3/s";
+						g_hud->setTimeSeriesData(shown, sww->getTime(sww->getNumberOfTimesteps()-1),
+						                         "Flow across line", unit);
+						hydroShown = true;
+						char buf[96];
+						snprintf(buf, sizeof(buf), "peak %.3g %s (%zu triangles)", litres ? peak * 1000.0f : peak, unit, crossed);
+						g_hud->setStatus("hydrograph", buf);
+
+						// the numbers, for copying out of the terminal
+						double x0, y0, x1, y1;
+						sww->modelToFileXY(hydroPts[0], x0, y0);
+						sww->modelToFileXY(hydroPts[1], x1, y1);
+						std::cout << "# Flow across line (" << x0 << "," << y0 << ") -> (" << x1 << "," << y1
+						          << ") in the .sww's own x/y; positive = left to right looking along the line" << std::endl;
+						std::cout << "time_s,flow_m3_s" << std::endl;
+						for (size_t i = 0; i < q->size(); i++)
+							std::cout << sww->getTime(i) << "," << (*q)[i] << std::endl;
+					}
+				}
+			   };
+
 
 	// Load the initial frame so we can get grid extents.
 	// loadBedslopeVertexArray auto-detects stageoffset=zmin and stageheightmax=zrange.
 	sww->loadBedslopeVertexArray(0);
 	bedslope->update();
+
+	// -hydroline: the hydrograph line given in the .sww's own x/y, as if Ctrl+Alt+clicked
+	if (!hydrolinestr.empty())
+	{
+		double hx0, hy0, hx1, hy1;
+		if (sscanf(hydrolinestr.c_str(), "%lf,%lf,%lf,%lf", &hx0, &hy0, &hx1, &hy1) == 4)
+		{
+			osg::ref_ptr<osg::Vec3Array> bed = sww->getBedslopeVertexArray();
+			const double ends[2][2] = { {hx0, hy0}, {hx1, hy1} };
+			for (int e = 0; e < 2; e++)
+			{
+				osg::Vec3 p = sww->fileXYToModel(ends[e][0], ends[e][1]);
+				// sit the marker on the ground at the nearest mesh vertex
+				float best = 1e30f;
+				for (size_t i = 0; bed.valid() && i < bed->size(); i++)
+				{
+					float dx = (*bed)[i].x() - p.x(), dy = (*bed)[i].y() - p.y();
+					if (dx*dx + dy*dy < best) { best = dx*dx + dy*dy; p.z() = (*bed)[i].z(); }
+				}
+				addHydroPoint(p);
+			}
+		}
+		else
+			osg::notify(osg::WARN) << "Invalid -hydroline \"" << hydrolinestr << "\" (expected x0,y0,x1,y1)" << std::endl;
+	}
 
 	// Scan a sample of timesteps to set the CM_STAGE colour range from actual
 	// wet-cell stage values rather than the full terrain elevation range.
@@ -1079,7 +1219,20 @@ int main( int argc, char **argv )
 			flow->nudgeSpacing(event_handler->flowDensityNudge());
 
 			bool mouseClicked = event_handler->checkMouseClicked();
-			if (mouseClicked || colorChanged)
+			if (mouseClicked && (hydroShown || !hydroPts.empty()))
+			{
+				// a plain or Shift click replaces the line's hydrograph
+				hydroPts.clear();
+				hydroShown = false;
+				setHydroMarker(hydroMarker, hydroPts, 0, 0);
+				g_hud->setStatus("hydrograph", "Ctrl+Alt+click two points");
+			}
+
+			osg::Vec3 linePt;
+			if (event_handler->checkLinePoint(linePt))
+				addHydroPoint(linePt);
+
+			if (mouseClicked || (colorChanged && !hydroShown))
 			{
 				int sp = event_handler->getSelectedPoly();
 

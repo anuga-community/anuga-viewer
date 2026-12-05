@@ -444,6 +444,101 @@ bool SWWReader::getFlowSamples(std::vector<FlowSample>& out, float minDepth)
 }
 
 
+bool SWWReader::getFlowThroughLine(const std::vector<osg::Vec3>& aModelPts,
+                                   osg::ref_ptr<osg::FloatArray> aQ, size_t& aCrossed)
+{
+	aCrossed = 0;
+	aQ->clear();
+	if (aModelPts.size() < 2 || !_pvolumes || !_px || !_py) return false;
+	if (!_pxmomentum || !_pymomentum) return false;   // file holds no vertex momentum
+
+	// the triangles each segment crosses, with the length inside and the segment's normal
+	struct Crossing { unsigned int tri; double len, nx, ny; };
+	std::vector<Crossing> crossings;
+	for (size_t k = 0; k + 1 < aModelPts.size(); k++)
+	{
+		double x0, y0, x1, y1;
+		modelToFileXY(aModelPts[k], x0, y0);
+		modelToFileXY(aModelPts[k + 1], x1, y1);
+		double dx = x1 - x0, dy = y1 - y0, seglen = sqrt(dx * dx + dy * dy);
+		if (seglen <= 0.0) continue;
+		double nx = dy / seglen, ny = -dx / seglen;   // anuga_core: right-hand normal
+		double bxmin = (std::min)(x0, x1), bxmax = (std::max)(x0, x1);
+		double bymin = (std::min)(y0, y1), bymax = (std::max)(y0, y1);
+
+		for (unsigned int it = 0; it < _nvolumes; it++)
+		{
+			unsigned int v[3] = { _pvolumes[3*it], _pvolumes[3*it+1], _pvolumes[3*it+2] };
+			double tx[3], ty[3];
+			for (int c = 0; c < 3; c++) { tx[c] = _px[v[c]]; ty[c] = _py[v[c]]; }
+			if ((std::max)(tx[0], (std::max)(tx[1], tx[2])) < bxmin || (std::min)(tx[0], (std::min)(tx[1], tx[2])) > bxmax ||
+			    (std::max)(ty[0], (std::max)(ty[1], ty[2])) < bymin || (std::min)(ty[0], (std::min)(ty[1], ty[2])) > bymax)
+				continue;
+			// clip the segment to the triangle: inside every edge's half-plane
+			double orient = (tx[1] - tx[0]) * (ty[2] - ty[0]) - (ty[1] - ty[0]) * (tx[2] - tx[0]);
+			if (orient == 0.0) continue;
+			double sgn = orient > 0.0 ? 1.0 : -1.0;
+			double tlo = 0.0, thi = 1.0;
+			for (int e = 0; e < 3 && tlo < thi; e++)
+			{
+				double ex = tx[(e+1)%3] - tx[e], ey = ty[(e+1)%3] - ty[e];
+				double a = sgn * (ex * (y0 - ty[e]) - ey * (x0 - tx[e]));
+				double b = sgn * (ex * dy - ey * dx);
+				if (b == 0.0) { if (a < 0.0) thi = -1.0; continue; }
+				double tc = -a / b;
+				if (b > 0.0) { if (tc > tlo) tlo = tc; }
+				else         { if (tc < thi) thi = tc; }
+			}
+			if (thi - tlo <= 1e-12) continue;
+			Crossing cr = { it, (thi - tlo) * seglen, nx, ny };
+			crossings.push_back(cr);
+		}
+	}
+	aCrossed = crossings.size();
+	if (crossings.empty()) return false;
+
+	// momentum time series at every vertex those triangles use, read once each
+	std::vector<unsigned int> nodes;
+	for (size_t k = 0; k < crossings.size(); k++)
+		for (int c = 0; c < 3; c++) nodes.push_back(_pvolumes[3*crossings[k].tri + c]);
+	std::sort(nodes.begin(), nodes.end());
+	nodes.erase(std::unique(nodes.begin(), nodes.end()), nodes.end());
+
+	_status.push_back( nc_open(_state.swwfilename->c_str(), NC_NOWRITE, &_ncid) );
+	if (this->_statusHasError()) return false;
+	const ptrdiff_t stride[2] = {1, 1};
+	size_t T = _ntimesteps;
+	std::vector<float> uh(nodes.size() * T), vh(nodes.size() * T);
+	for (size_t n = 0; n < nodes.size(); n++)
+	{
+		size_t start[2] = {0, nodes[n]};
+		size_t count[2] = {T, 1};
+		_status.push_back(nc_get_vars_float(_ncid, _xmomentumid, start, count, stride, &uh[n * T]));
+		_status.push_back(nc_get_vars_float(_ncid, _ymomentumid, start, count, stride, &vh[n * T]));
+	}
+	_status.push_back(nc_close(_ncid));
+	if (this->_statusHasError()) return false;
+
+	aQ->assign(T, 0.0f);
+	std::vector<double> q(T, 0.0);
+	for (size_t k = 0; k < crossings.size(); k++)
+	{
+		const Crossing& cr = crossings[k];
+		size_t idx[3];
+		for (int c = 0; c < 3; c++)
+			idx[c] = std::lower_bound(nodes.begin(), nodes.end(), _pvolumes[3*cr.tri + c]) - nodes.begin();
+		for (size_t t = 0; t < T; t++)
+		{
+			double u = (uh[idx[0]*T + t] + uh[idx[1]*T + t] + uh[idx[2]*T + t]) / 3.0;
+			double w = (vh[idx[0]*T + t] + vh[idx[1]*T + t] + vh[idx[2]*T + t]) / 3.0;
+			q[t] += (u * cr.nx + w * cr.ny) * cr.len;
+		}
+	}
+	for (size_t t = 0; t < T; t++) (*aQ)[t] = (float)q[t];
+	return true;
+}
+
+
 void SWWReader::getModelXYBounds(float& xmin, float& xmax, float& ymin, float& ymax)
 {
 	xmin = ymin = 1e30f;
