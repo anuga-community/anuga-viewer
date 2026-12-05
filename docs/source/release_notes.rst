@@ -18,6 +18,9 @@ New Features
   spacings and loops round back to the default, ``N`` the other way
   (``-flowspacing``).  Zoomed in past the mesh, the field is taken from the
   triangles under each point, so lines and arrows still fill the water.
+  A recorded camera path (``1``/``3``) keeps the imagery, velocity overlay and
+  spacing per frame, so a ``-movie`` export shows them; older ``.swm`` files
+  still play.
   Arrow length is linear in speed against the 95th percentile of the run's
   peak speed, so arrows compare between frames, with a minimum length so slow
   water still shows its direction.  Colours run from white (slow) through cyan

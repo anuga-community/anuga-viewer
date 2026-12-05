@@ -1153,6 +1153,9 @@ int main( int argc, char **argv )
 				state.setShowHUD( g_hud->isVisible());
 				state.setShowTexture(ssm->getTextureEnabled());
 				state.setLighting(ssm->getLightingEnabled());
+				state.setTexMode(texMode);
+				state.setFlowMode((int)flow->getMode());
+				state.setFlowSpacing(flow->getSpacing());
 				state.setMatrix(viewer.getCameraManipulator()->getMatrix());
 				statelist.push_back( state );
 			}
@@ -1170,6 +1173,18 @@ int main( int argc, char **argv )
 			viewer.setGrid(grid_switch, state.getGrid());
 			ssm->setTextureEnabled(state.getShowTexture());
 			ssm->setLightingEnabled(state.getLighting());
+			// imagery and the velocity overlay as recorded (an older macro
+			// without them leaves them as the command line set them)
+			if (state.getTexMode() >= 0 && state.getTexMode() < (int)texModes.size() &&
+			    state.getTexMode() != texMode)
+			{
+				texMode = state.getTexMode();
+				bedslope->setTextureImage(texModes[texMode].img.get());
+			}
+			if (state.getFlowMode() >= 0 && state.getFlowMode() < FlowOverlay::FLOW_NUM_OF &&
+			    state.getFlowMode() != (int)flow->getMode())
+				flow->setMode((FlowOverlay::Mode)state.getFlowMode());
+			if (state.getFlowSpacing() > 0.0f) flow->setSpacing(state.getFlowSpacing());
 
 			// update HUD
 			g_hud->setTime( sww->getTime(state.getTimestep()) );
