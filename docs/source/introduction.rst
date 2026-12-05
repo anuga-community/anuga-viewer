@@ -387,6 +387,12 @@ How to Make a Movie
 
       ffmpeg -framerate 25 -i myframes/frame_0_%d.jpg output.mp4
 
+Each recorded frame also keeps the imagery shown (``t``), the velocity
+overlay (``u``) and its spacing (``n``), so the movie shows them as they were
+while recording.  The macro is saved in the directory the viewer was started
+from (from a desktop launcher, usually the home directory), replacing any earlier
+``movie.swm`` there.
+
 The macro records the command line, including the ``.sww`` file.  When that
 file lies beneath the directory the macro was saved in, its path is stored
 relative to the macro, so the two can be moved or copied together.  On
