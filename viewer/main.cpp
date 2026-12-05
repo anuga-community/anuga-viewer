@@ -46,6 +46,7 @@
 #include <customargumentparser.h>
 
 #include <sstream>
+#include <limits>
 #include <osg/DisplaySettings>
 #include "skybox.h"
 #include "anugahud.h"
@@ -254,9 +255,10 @@ private:
  * Apply the background state: transparent means a zero-alpha clear colour and
  * the skybox switched off, opaque restores both.
  */
-// The line a flow hydrograph is pulled across (Ctrl+Alt+click two points): a
-// magenta line with a dark halo and a tick at each end, lifted clear of the
-// surface it was picked on.  Empty when no line is set.
+// A line drawn on the model: the flow hydrograph's (Ctrl+Alt+click, magenta)
+// or a section's (Ctrl+Shift+click, orange).  A coloured line with a dark halo
+// and a cross at each point, lifted clear of the surface it was picked on.
+// Empty when no line is set.
 static osg::Geode* makeHydroMarker()
 {
 	osg::Geode* g = new osg::Geode;
@@ -269,7 +271,8 @@ static osg::Geode* makeHydroMarker()
 	return g;
 }
 
-static void setHydroMarker(osg::Geode* g, const std::vector<osg::Vec3>& pts, float lift, float tick)
+static void setHydroMarker(osg::Geode* g, const std::vector<osg::Vec3>& pts, float lift, float tick,
+                           const osg::Vec4& colour = osg::Vec4(1.0f, 0.2f, 1.0f, 1))
 {
 	g->removeDrawables(0, g->getNumDrawables());
 	if (pts.empty()) return;
@@ -282,7 +285,7 @@ static void setHydroMarker(osg::Geode* g, const std::vector<osg::Vec3>& pts, flo
 		if (k + 1 < pts.size()) { v->push_back(p); v->push_back(pts[k + 1] + osg::Vec3(0, 0, lift)); }
 	}
 	const float widths[2] = { 5.0f, 2.5f };
-	const osg::Vec4 colours[2] = { osg::Vec4(0, 0, 0, 1), osg::Vec4(1.0f, 0.2f, 1.0f, 1) };
+	const osg::Vec4 colours[2] = { osg::Vec4(0, 0, 0, 1), colour };
 	for (int pass = 0; pass < 2; pass++)
 	{
 		osg::Geometry* geom = new osg::Geometry;
@@ -454,6 +457,8 @@ int main( int argc, char **argv )
          "                                that); they follow the zoom (default 36; keys n / N)\n"
          "  -hydroline x0,y0,x1,y1        Flow hydrograph across this line, in the .sww's\n"
          "                                own x/y (same as Ctrl+Alt+clicking the two ends)\n"
+         "  -sectionline x0,y0,x1,y1[,...] Section along this line (2 or more points), in the\n"
+         "                                .sww's own x/y (same as Ctrl+Shift+clicking them)\n"
          "  -movie <dir>                  Export frames to directory (use with .swm)\n"
          "  -loop                         Loop .swm playback\n"
          "  -version                      Print revision number\n"
@@ -491,6 +496,8 @@ int main( int argc, char **argv )
          "  Shift+LMB      Show timeseries for clicked point\n"
          "  Ctrl+Alt+LMB   Click two points: flow hydrograph across the line between them\n"
          "                 (m3/s, or L/s under 1 m3/s; positive = left to right)\n"
+         "  Ctrl+Shift+LMB Add a section point: ground, water now and peak water along\n"
+         "                 the line (a cross section, or a long section with more points)\n"
          "  Escape         Quit\n";
       return 0;
    }
@@ -687,6 +694,8 @@ int main( int argc, char **argv )
    }
    std::string hydrolinestr;   // -hydroline x0,y0,x1,y1, applied once the mesh is loaded
    arguments.read("-hydroline", hydrolinestr);
+   std::string sectionlinestr; // -sectionline x0,y0,x1,y1[,...], likewise
+   arguments.read("-sectionline", sectionlinestr);
 
    // Heads Up Display (text overlay)
    g_hud = new AnugaHUD();
@@ -701,6 +710,7 @@ int main( int argc, char **argv )
 	g_hud->setStatus("color", "blue");
 	g_hud->setStatus("flow", flow->statusText());
 	g_hud->setStatus("hydrograph", "Ctrl+Alt+click two points");
+	g_hud->setStatus("section", "Ctrl+Shift+click points along a line");
 	g_hud->setStatus("data", sww->hasCentroidData() ? "vertex" : "vertex (only)");
 	// texMode indexes into texModes[]; always start at 0 (colour, no bedslope texture).
 	int texMode = 0;
@@ -746,16 +756,142 @@ int main( int argc, char **argv )
    std::vector<osg::Vec3> hydroPts;   // Ctrl+Alt+clicked line, model coordinates
    bool hydroShown = false;           // the graph shows the line's hydrograph
 
+   // A section (Ctrl+Shift+click): ground, water now and peak water along a
+   // polyline, read for every timestep once, then redrawn as the animation runs.
+   osg::Geode* sectionMarker = makeHydroMarker();
+   sectionMarker->setName("sectionline");
+   model->addChild( sectionMarker );
+   const osg::Vec4 SECTION_COLOUR(1.0f, 0.55f, 0.0f, 1.0f);
+   std::vector<osg::Vec3> sectionPts;   // model coordinates
+   bool sectionShown = false;           // the graph shows the section
+   SWWReader::SectionProfile section;
+   std::vector<float> sectionPeak;      // highest water over the run at each sample (NaN: never wet)
+   float sectionYMin = 0.0f, sectionYMax = 1.0f;
+   unsigned int sectionStep = (unsigned int)-1;   // the timestep the graph shows
+   const float SECTION_WET = 0.001f;    // m: shallower is drawn as dry, as the velocity overlay
+
+   auto markerSize = [&](float& lift, float& tick)
+   {
+				float xmn, xmx, ymn, ymx;
+				sww->getModelXYBounds(xmn, xmx, ymn, ymx);
+				tick = 0.003f * osg::maximum(xmx - xmn, ymx - ymn);   // half-width of the cross at each point
+				lift = 0.05f * sww->getModelScale();
+   };
+
+   auto clearSection = [&]()
+   {
+				if (sectionPts.empty() && !sectionShown) return;
+				if (sectionShown) g_hud->setTimeSeriesData(new osg::FloatArray, 1.0f, "", "");
+				sectionPts.clear();
+				sectionShown = false;
+				setHydroMarker(sectionMarker, sectionPts, 0, 0);
+				g_hud->setStatus("section", "Ctrl+Shift+click points along a line");
+   };
+
+   auto showSection = [&](unsigned int ts)
+   {
+				size_t N = section.dist.size();
+				std::vector<LineGraph::Series> series(3);
+				series[0].name = "ground"; series[0].colour = osg::Vec4(0.80f, 0.60f, 0.35f, 1); series[0].width = 2.5f; series[0].dashed = false;
+				series[1].name = "water";  series[1].colour = osg::Vec4(0.25f, 0.80f, 1.0f, 1);  series[1].width = 2.5f; series[1].dashed = false;
+				series[2].name = "peak";   series[2].colour = osg::Vec4(0.70f, 0.90f, 1.0f, 1);  series[2].width = 1.5f; series[2].dashed = true;
+				const float nan = std::numeric_limits<float>::quiet_NaN();
+				for (size_t i = 0; i < N; i++)
+				{
+					float g = section.groundAt(ts, i), w = section.stageAt(ts, i);
+					series[0].y.push_back(g);
+					series[1].y.push_back(w - g > SECTION_WET ? w : nan);
+				}
+				series[2].y = sectionPeak;
+				char title[64];
+				snprintf(title, sizeof(title), "Section at t = %g s", sww->getTime(ts));
+				g_hud->setProfileData(title, section.dist, series, sectionYMin, sectionYMax, 1, 0);
+				sectionStep = ts;
+   };
+
+   auto clearHydro = [&]()
+   {
+				if (hydroPts.empty() && !hydroShown) return;
+				if (hydroShown) g_hud->setTimeSeriesData(new osg::FloatArray, 1.0f, "", "");
+				hydroPts.clear();
+				hydroShown = false;
+				setHydroMarker(hydroMarker, hydroPts, 0, 0);
+				g_hud->setStatus("hydrograph", "Ctrl+Alt+click two points");
+   };
+
+   // Add a point to the section line; from the second on, read and show it.
+   auto addSectionPoint = [&](const osg::Vec3& pt, unsigned int ts)
+   {
+				clearHydro();   // one line, one graph at a time
+				sectionPts.push_back(pt);
+				float lift, tick;
+				markerSize(lift, tick);
+				setHydroMarker(sectionMarker, sectionPts, lift, tick, SECTION_COLOUR);
+				if (sectionPts.size() == 1)
+				{
+					g_hud->setStatus("section", "first point set, Ctrl+Shift+click the next");
+					return;
+				}
+				size_t crossed = 0;
+				if (!sww->getSection(sectionPts, section, crossed))
+				{
+					g_hud->setStatus("section", "the line crosses no triangle");
+					if (sectionShown) g_hud->setTimeSeriesData(new osg::FloatArray, 1.0f, "", "");
+					sectionShown = false;
+					return;
+				}
+				// the peak over the run, and a level range that holds still as it animates
+				size_t N = section.dist.size(), T = section.T;
+				const float nan = std::numeric_limits<float>::quiet_NaN();
+				sectionPeak.assign(N, nan);
+				float lo = 1e30f, hi = -1e30f;
+				for (size_t t = 0; t < T; t++)
+					for (size_t i = 0; i < N; i++)
+					{
+						float g = section.groundAt(t, i), w = section.stageAt(t, i);
+						if (g != g) continue;
+						lo = osg::minimum(lo, g); hi = osg::maximum(hi, g);
+						if (w - g > SECTION_WET && !(w <= sectionPeak[i])) sectionPeak[i] = w;
+					}
+				for (size_t i = 0; i < N; i++) if (sectionPeak[i] == sectionPeak[i]) hi = osg::maximum(hi, sectionPeak[i]);
+				if (lo > hi) { lo = 0.0f; hi = 1.0f; }
+				float pad = osg::maximum(0.05f * (hi - lo), 0.05f);
+				sectionYMin = lo - pad; sectionYMax = hi + pad;
+				sectionShown = true;
+				showSection(ts);
+				char buf[96];
+				snprintf(buf, sizeof(buf), "%zu points, %.1f m (%zu triangles)", sectionPts.size(), section.length, crossed);
+				g_hud->setStatus("section", buf);
+
+				// the numbers, for copying out of the terminal
+				std::cout << "# Section along";
+				for (size_t k = 0; k < sectionPts.size(); k++)
+				{
+					double x, y;
+					sww->modelToFileXY(sectionPts[k], x, y);
+					std::cout << (k ? " -> (" : " (") << x << "," << y << ")";
+				}
+				std::cout << " in the .sww's own x/y" << std::endl;
+				std::cout << "distance_m,ground_m,peak_water_m" << std::endl;
+				for (size_t i = 0; i < N; i++)
+				{
+					float g = section.groundAt(0, i);
+					if (g != g) continue;   // off the mesh
+					std::cout << section.dist[i] << "," << g << ",";
+					if (sectionPeak[i] == sectionPeak[i]) std::cout << sectionPeak[i];
+					std::cout << std::endl;
+				}
+   };
+
    // Add a point to the hydrograph line; at the second, pull the hydrograph.
    auto addHydroPoint = [&](const osg::Vec3& linePt)
    {
+				clearSection();   // one line, one graph at a time
 				if (hydroPts.size() >= 2) hydroPts.clear();
 				hydroPts.push_back(linePt);
-				float sc = sww->getModelScale();
-				float xmn, xmx, ymn, ymx;
-				sww->getModelXYBounds(xmn, xmx, ymn, ymx);
-				float tick = 0.003f * osg::maximum(xmx - xmn, ymx - ymn);   // half-width of the cross at each point
-				setHydroMarker(hydroMarker, hydroPts, 0.05f * sc, tick);
+				float lift, tick;
+				markerSize(lift, tick);
+				setHydroMarker(hydroMarker, hydroPts, lift, tick);
 				if (hydroPts.size() == 1)
 					g_hud->setStatus("hydrograph", "first point set, Ctrl+Alt+click the second");
 				else
@@ -803,29 +939,51 @@ int main( int argc, char **argv )
 	sww->loadBedslopeVertexArray(0);
 	bedslope->update();
 
+	// A point given in the .sww's own x/y, sat on the ground at the nearest mesh vertex
+	auto groundPoint = [&](double x, double y)
+	{
+		osg::Vec3 p = sww->fileXYToModel(x, y);
+		osg::ref_ptr<osg::Vec3Array> bed = sww->getBedslopeVertexArray();
+		float best = 1e30f;
+		for (size_t i = 0; bed.valid() && i < bed->size(); i++)
+		{
+			float dx = (*bed)[i].x() - p.x(), dy = (*bed)[i].y() - p.y();
+			if (dx*dx + dy*dy < best) { best = dx*dx + dy*dy; p.z() = (*bed)[i].z(); }
+		}
+		return p;
+	};
+
 	// -hydroline: the hydrograph line given in the .sww's own x/y, as if Ctrl+Alt+clicked
 	if (!hydrolinestr.empty())
 	{
 		double hx0, hy0, hx1, hy1;
 		if (sscanf(hydrolinestr.c_str(), "%lf,%lf,%lf,%lf", &hx0, &hy0, &hx1, &hy1) == 4)
 		{
-			osg::ref_ptr<osg::Vec3Array> bed = sww->getBedslopeVertexArray();
-			const double ends[2][2] = { {hx0, hy0}, {hx1, hy1} };
-			for (int e = 0; e < 2; e++)
-			{
-				osg::Vec3 p = sww->fileXYToModel(ends[e][0], ends[e][1]);
-				// sit the marker on the ground at the nearest mesh vertex
-				float best = 1e30f;
-				for (size_t i = 0; bed.valid() && i < bed->size(); i++)
-				{
-					float dx = (*bed)[i].x() - p.x(), dy = (*bed)[i].y() - p.y();
-					if (dx*dx + dy*dy < best) { best = dx*dx + dy*dy; p.z() = (*bed)[i].z(); }
-				}
-				addHydroPoint(p);
-			}
+			addHydroPoint(groundPoint(hx0, hy0));
+			addHydroPoint(groundPoint(hx1, hy1));
 		}
 		else
 			osg::notify(osg::WARN) << "Invalid -hydroline \"" << hydrolinestr << "\" (expected x0,y0,x1,y1)" << std::endl;
+	}
+
+	// -sectionline: the section line given in the .sww's own x/y, as if Ctrl+Shift+clicked
+	if (!sectionlinestr.empty())
+	{
+		std::vector<double> v;
+		std::stringstream ss(sectionlinestr);
+		std::string item;
+		bool good = true;
+		while (std::getline(ss, item, ','))
+		{
+			char* end = NULL;
+			double d = strtod(item.c_str(), &end);
+			if (end == item.c_str()) { good = false; break; }
+			v.push_back(d);
+		}
+		if (good && v.size() >= 4 && v.size() % 2 == 0)
+			for (size_t k = 0; k + 1 < v.size(); k += 2) addSectionPoint(groundPoint(v[k], v[k + 1]), 0);
+		else
+			osg::notify(osg::WARN) << "Invalid -sectionline \"" << sectionlinestr << "\" (expected x0,y0,x1,y1[,x2,y2...])" << std::endl;
 	}
 
 	// Scan a sample of timesteps to set the CM_STAGE colour range from actual
@@ -1219,20 +1377,20 @@ int main( int argc, char **argv )
 			flow->nudgeSpacing(event_handler->flowDensityNudge());
 
 			bool mouseClicked = event_handler->checkMouseClicked();
-			if (mouseClicked && (hydroShown || !hydroPts.empty()))
+			if (mouseClicked)
 			{
-				// a plain or Shift click replaces the line's hydrograph
-				hydroPts.clear();
-				hydroShown = false;
-				setHydroMarker(hydroMarker, hydroPts, 0, 0);
-				g_hud->setStatus("hydrograph", "Ctrl+Alt+click two points");
+				// a plain or Shift click removes a hydrograph or section line
+				clearHydro();
+				clearSection();
 			}
 
 			osg::Vec3 linePt;
 			if (event_handler->checkLinePoint(linePt))
 				addHydroPoint(linePt);
+			if (event_handler->checkSectionPoint(linePt))
+				addSectionPoint(linePt, flowTimestep);
 
-			if (mouseClicked || (colorChanged && !hydroShown))
+			if (mouseClicked || (colorChanged && !hydroShown && !sectionShown))
 			{
 				int sp = event_handler->getSelectedPoly();
 
@@ -1471,6 +1629,8 @@ int main( int argc, char **argv )
 		}
 		// after the water: it reads the timestep the water surface just loaded
 		flow->update(flowTimestep);
+		if (sectionShown && flowTimestep != sectionStep)
+			showSection(flowTimestep);   // the water moves with the animation
 		g_hud->setStatus("flow", flow->statusText());
 		g_hud->update();
 

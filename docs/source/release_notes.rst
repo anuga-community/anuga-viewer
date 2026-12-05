@@ -35,6 +35,14 @@ New Features
   Positive is left to right looking along the line.  The series is printed
   to the terminal as CSV.
 
+**Cross and long sections** (Ctrl+Shift+click, ``-sectionline``)
+  Ctrl+Shift+click points along a line to graph the ground, the water at the
+  time on screen and the peak water over the run along it.  The water moves
+  with the animation, and the ground follows a bed that changes.  Levels are
+  interpolated inside each triangle from its vertices; checked against values
+  computed independently from the .sww to within float precision.  Printed to
+  the terminal as CSV.
+
 Bug Fixes
 ~~~~~~~~~
 

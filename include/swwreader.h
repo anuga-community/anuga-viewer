@@ -197,6 +197,32 @@ public:
     virtual bool getFlowThroughLine(const std::vector<osg::Vec3>& aModelPts,
                                     osg::ref_ptr<osg::FloatArray> aQ, size_t& aCrossed);
 
+    /**
+     * Ground and water levels along a polyline (a cross section or long
+     * section), for every stored timestep.  Each triangle the line crosses
+     * gives two samples, where the line enters and leaves it, with values
+     * interpolated linearly from the triangle's three vertices; where the line
+     * leaves the mesh (a hole, or past its edge) a sample of NaN breaks it.
+     */
+    struct SectionProfile
+    {
+        std::vector<float> dist;     /**< metres along the line, per sample */
+        std::vector<float> ground;   /**< bed level (m); per sample, or T x samples when the bed changes */
+        std::vector<float> stage;    /**< water level (m), T x samples */
+        size_t T;                    /**< timesteps */
+        bool bedAnimated;            /**< ground holds a row per timestep */
+        float length;                /**< length of the whole line, metres */
+        float groundAt(size_t t, size_t i) const { return ground[bedAnimated ? t * dist.size() + i : i]; }
+        float stageAt(size_t t, size_t i) const { return stage[t * dist.size() + i]; }
+    };
+
+    /**
+     * Fill aOut for the polyline aModelPts (model coordinates, z ignored).
+     * aCrossed returns how many triangles it crosses.  Returns false when it
+     * crosses none.
+     */
+    virtual bool getSection(const std::vector<osg::Vec3>& aModelPts, SectionProfile& aOut, size_t& aCrossed);
+
     /** The file's own x/y (as stored in the .sww) to model coordinates. */
     osg::Vec3 fileXYToModel(double x, double y)
     {
@@ -359,6 +385,13 @@ protected:
     float *_pmaxdepth;      /**< max(stage - bed, 0) */
     float *_pmaxstage;      /**< max absolute stage */
     float _flowRefSpeed;    /**< cached getFlowReferenceSpeed(), <0 until computed */
+
+    /** Where a polyline crosses a triangle: segment k, line parameter tlo..thi on it. */
+    struct LineSpan { unsigned int tri; size_t seg; double tlo, thi; };
+    /** Every triangle a polyline (in the file's own x/y) crosses, in triangle order. */
+    void lineSpans(const std::vector<double>& xs, const std::vector<double>& ys, std::vector<LineSpan>& out);
+    /** The time series of a per-vertex variable at the given vertices: out[n*T + t]. */
+    bool readNodeSeries(int varid, const std::vector<unsigned int>& nodes, std::vector<float>& out);
     float *_pmaxspeed;      /**< max speed = |momentum|/depth, wet cells only */
     float *_pmaxmomentum;   /**< max momentum magnitude */
 

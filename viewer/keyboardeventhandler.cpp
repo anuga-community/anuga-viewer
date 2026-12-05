@@ -44,6 +44,7 @@ KeyboardEventHandler::KeyboardEventHandler( int nTimesteps, float tps)	:
    _cycleFlow = false;
    _flowDensityNudge = 0;
    _linePointClicked = false;
+   _sectionPointClicked = false;
 }
 
 
@@ -73,6 +74,7 @@ void KeyboardEventHandler::getAppUsage(osg::ApplicationUsage& usage)
     usage.addKeyboardMouseBinding("B","Toggle transparent background (screenshots are written as PNG with alpha)");
     usage.addKeyboardMouseBinding("Shift+arrows","Pan camera");
     usage.addKeyboardMouseBinding("Ctrl+Alt+LMB","Click two points: flow hydrograph across the line between them");
+    usage.addKeyboardMouseBinding("Ctrl+Shift+LMB","Click points along a line: cross or long section of ground and water");
     usage.addKeyboardMouseBinding("Escape","Quit the application");
 }
 
@@ -113,6 +115,19 @@ bool KeyboardEventHandler::handle(const osgGA::GUIEventAdapter& ea, osgGA::GUIAc
 					{
 						_linePoint = pt;
 						_linePointClicked = true;
+					}
+					return true;
+				}
+
+				// Ctrl+Shift+click: the next point of a section line
+				if ((ea.getModKeyMask() & osgGA::GUIEventAdapter::MODKEY_CTRL) &&
+				    (ea.getModKeyMask() & osgGA::GUIEventAdapter::MODKEY_SHIFT))
+				{
+					osg::Vec3 pt;
+					if (pickPoint(ea.getXnormalized(), ea.getYnormalized(), viewer, pt))
+					{
+						_sectionPoint = pt;
+						_sectionPointClicked = true;
 					}
 					return true;
 				}

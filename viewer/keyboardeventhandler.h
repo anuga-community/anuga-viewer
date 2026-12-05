@@ -51,6 +51,8 @@ public:
 	virtual int	 getSelectedPoly()	{ return _picked_poly;	}
 	/** A Ctrl+Alt+click on the model since the last call: its point, in model coordinates. */
 	virtual bool checkLinePoint(osg::Vec3& aPt) { bool v = _linePointClicked; _linePointClicked = false; if (v) aPt = _linePoint; return v; }
+	/** A Ctrl+Shift+click on the model since the last call: the next section point, model coordinates. */
+	virtual bool checkSectionPoint(osg::Vec3& aPt) { bool v = _sectionPointClicked; _sectionPointClicked = false; if (v) aPt = _sectionPoint; return v; }
     virtual int	 getTimestep(){return (unsigned int) _timestep;}
 
 	/**
@@ -110,6 +112,8 @@ private:
 	int  _flowDensityNudge;	/**< +1 = denser arrows/streamlines, -1 = sparser */
 	bool _linePointClicked;	/**< a Ctrl+Alt+click placed a hydrograph line point */
 	osg::Vec3 _linePoint;	/**< that point, model coordinates */
+	bool _sectionPointClicked;	/**< a Ctrl+Shift+click placed a section point */
+	osg::Vec3 _sectionPoint;	/**< that point, model coordinates */
 };
 
 #endif  // KEYBOARDEVENTHANDLER_H

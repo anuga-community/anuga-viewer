@@ -29,6 +29,8 @@ Mouse Controls
      - Show timeseries plot for the clicked triangle (wet or dry)
    * - Ctrl + Alt + left-click, twice
      - Flow hydrograph across the line between the two points
+   * - Ctrl + Shift + left-click
+     - Add a section point: ground and water along the line
    * - Click anywhere (no Shift)
      - Hide timeseries plot
 
@@ -265,6 +267,29 @@ and its graph.  ``-hydroline x0,y0,x1,y1`` sets the line at start-up, in the
 .sww's own x/y.
 
 
+Sections
+--------
+
+Hold **Ctrl** and **Shift** and left-click points along a line (orange) to
+see the ground and the water along it: two points for a cross section, more
+for a long section down a road or creek.  Each click adds a point.  The graph
+shows the ground (brown), the water at the time on screen (blue, with the depth
+shaded) and the highest water over the whole run (dashed).  The water moves
+with the animation; the level axis stays fixed so the run can be compared
+frame by frame.  Where the bed changes during the run, the ground follows it.
+
+Levels are interpolated linearly inside each triangle the line crosses from
+its three vertices, as stored in the .sww.  Water under 1 mm deep is drawn as
+dry.  Where the line leaves the mesh (a building cut out of it, or past its
+edge) the graph has a gap.  The terminal prints ``distance_m,ground_m,
+peak_water_m`` along the line, ready to copy.
+
+A plain click removes the line.  Drawing a hydrograph line removes a section,
+and the other way round, since they share the graph.
+``-sectionline x0,y0,x1,y1[,x2,y2,...]`` sets the line at start-up, in the
+.sww's own x/y.
+
+
 Vertical Exaggeration
 ---------------------
 
@@ -361,6 +386,9 @@ Command-Line Options
    * - ``-hydroline x0,y0,x1,y1``
      - Flow hydrograph across this line, in the .sww's own x/y (the same as
        Ctrl+Alt+clicking its two ends).
+   * - ``-sectionline x0,y0,x1,y1[,x2,y2,...]``
+     - Section along this line, in the .sww's own x/y (the same as
+       Ctrl+Shift+clicking its points).
    * - ``-transparent``
      - Transparent background: no sky, zero-alpha clear colour, screenshots
        written as PNG with alpha.  Toggle at runtime with ``B``.
