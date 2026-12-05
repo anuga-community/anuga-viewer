@@ -90,6 +90,7 @@ Key viewer classes:
 
 - **`BedSlope`** / **`WaterSurface`** — OSG geometry nodes; call `update()` each frame; dirty-check their own state before uploading new geometry
 - **`KeyboardEventHandler`** — OSG event handler; tracks timestep, wireframe mode, recording/playback state, grid mode, and shift+click polygon picking
+- **`FlowOverlay`** — velocity arrows / streamlines (key `u`), a child of `model`; rebuilt from `SWWReader::getFlowSamples()` when the timestep, style or spacing changes, so it must update AFTER `WaterSurface` has loaded the frame. Spacing is in SCREEN pixels: `main.cpp` reports the camera each frame (`setView`: focus point, model units per pixel, half-extent) and the grid covers only the view, rebuilt when the zoom changes >15% or the view moves >1/4. `buildGrid` gives each cell the wet triangles whose AREA covers its centre (point-in-triangle, plus the centre's own cell), so a grid finer than the mesh has no holes and nothing spills into an Interior Hole. The streamline field cell is never finer than 0.7x the median triangle in view (`meshSpacing()`) while line spacing stays in screen pixels, and arrows zoomed in past the mesh are sampled bilinearly from that field. The view's focus is where the line of sight meets the BED (`LineSegmentIntersector` on the bedslope, in its own unscaled coordinates): measuring to the model's mid-height plane made units-per-pixel 50x too small at close zoom and the overlay vanished. `n` steps through a fixed ladder (16, 24, 36, 48, 64, 96 px) and wraps; `N` goes back. Lines sit on the HIGHEST water in each grid cell (+5 cm): the mean put them under the drawn surface. Note OSG's `WindowSizeHandler` owns `f`, which is why the key is `u`.
 - **`AnugaHUD`** / **`LineGraph`** — HUD overlay built with osgText; `LineGraph` renders the timeseries popup on shift+click
 - **`State`** / **`StateList`** — serializable camera/settings snapshots recorded to `.swm` macro files for movie export
 - **`CustomArgumentParser`** — wraps `osg::ArgumentParser`; detects `.swm` vs `.sww` input
@@ -122,6 +123,8 @@ The ParaView reader and the trame browser viewer that were in `paraview/` now li
 | `-lightpos x,y,z` | Directional light position |
 | `-nosky` | Disable skybox |
 | `-force` | Load even if the file looks too large for free memory |
+| `-flow arrows\|streamlines` | Start with the velocity overlay shown (key `u`) |
+| `-flowspacing <px>` | Screen pixels between arrows (default 36, streamlines half; keys `n`/`N`) |
 | `-transparent` | Transparent background: no sky, zero-alpha clear colour, screenshots written as PNG with alpha. Toggle at runtime with `B`. |
 | `-window <W>x<H>` | Window size in pixels (default: 3/4 of the screen); also the `-movie` frame size |
 | `-movie <dir>` | Export frames to directory (with `.swm` input) |
@@ -141,6 +144,8 @@ The ParaView reader and the trame browser viewer that were in `paraview/` now li
 | `w` | Cycle wireframe mode (off / water / bed / both) |
 | `g` | Cycle grid/colorbar overlay |
 | `i` | Cycle HUD: full → minimal (title + time only) → off |
+| `u` | Cycle velocity overlay: off / arrows / streamlines |
+| `n` / `N` | Fewer / more arrows or streamlines |
 | `l` | Toggle lighting |
 | `t` | Cycle view mode: landscape → colour (osm) → colour |
 | `b` | Toggle backface culling |

@@ -91,6 +91,11 @@ Display
      - Toggle lighting
    * - i
      - Cycle information HUD: full → minimal (title + time only) → off
+   * - u
+     - Cycle velocity overlay: off → arrows → streamlines
+   * - n / N
+     - Next / previous arrow and streamline spacing (on screen); ``n``
+       steps through six sizes and loops round back to the default
    * - h
      - Toggle help panel (key binding reference)
    * - Shift + arrow keys
@@ -324,6 +329,14 @@ Command-Line Options
      - Disable skybox
    * - ``-force``
      - Load even if the file looks too large for free memory
+   * - ``-flow arrows|streamlines``
+     - Start with velocity arrows or streamlines shown.  Toggle at runtime
+       with ``u``.
+   * - ``-flowspacing <px>``
+     - Screen pixels between arrows (default 36; streamlines are half that
+       apart).  The spacing is on screen, so zooming in shows more, finer
+       arrows.  Change at runtime with ``n`` (loops round back to the
+       default) or ``N`` (the other way).
    * - ``-transparent``
      - Transparent background: no sky, zero-alpha clear colour, screenshots
        written as PNG with alpha.  Toggle at runtime with ``B``.
@@ -349,6 +362,12 @@ How to Make a Movie
 3. Stitch the frames into a video with ffmpeg::
 
       ffmpeg -framerate 25 -i myframes/frame_0_%d.jpg output.mp4
+
+Each recorded frame also keeps the imagery shown (``t``), the velocity
+overlay (``u``) and its spacing (``n``), so the movie shows them as they were
+while recording.  The macro is saved in the directory the viewer was started
+from (from a desktop launcher, usually the home directory), replacing any earlier
+``movie.swm`` there.
 
 The macro records the command line, including the ``.sww`` file.  When that
 file lies beneath the directory the macro was saved in, its path is stored

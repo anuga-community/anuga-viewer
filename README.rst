@@ -138,6 +138,10 @@ Display
 +--------------------+--------------------------------------------------------+
 | i                  | Cycle HUD: full → minimal (title + time only) → off    |
 +--------------------+--------------------------------------------------------+
+| u                  | Cycle velocity overlay: off → arrows → streamlines     |
++--------------------+--------------------------------------------------------+
+| n / N              | Arrow spacing: n loops round to the default, N back    |
++--------------------+--------------------------------------------------------+
 | Shift + arrows     | Pan camera (useful on touchpads)                       |
 +--------------------+--------------------------------------------------------+
 | x                  | Reset camera to default position                       |
@@ -269,6 +273,12 @@ Command-Line Options
 +------------------------------+----------------------------------------------+
 | ``-force``                   | Load even if too large for free memory       |
 +------------------------------+----------------------------------------------+
+| ``-flow arrows|streamlines``  | Start with velocity arrows or streamlines    |
+|                              | shown (toggle with ``u``)                    |
++------------------------------+----------------------------------------------+
+| ``-flowspacing <px>``        | Screen pixels between arrows (default 36;    |
+|                              | streamlines half that; ``n`` / ``N``)        |
++------------------------------+----------------------------------------------+
 | ``-transparent``             | Transparent background; screenshots written  |
 |                              | as PNG with alpha (toggle with ``B``)        |
 +------------------------------+----------------------------------------------+
@@ -294,6 +304,12 @@ How to Make a Movie
 3. Stitch frames into a video with ffmpeg::
 
       ffmpeg -framerate 25 -i myframes/frame_0_%d.jpg output.mp4
+
+Each recorded frame also keeps the imagery shown (``t``), the velocity
+overlay (``u``) and its spacing (``n``), so the movie shows them as they were
+while recording.  The macro is saved in the directory the viewer was started
+from (from a desktop launcher, usually the home directory), replacing any earlier
+``movie.swm`` there.
 
 The macro records the command line, including the ``.sww`` file.  When that
 file lies beneath the directory the macro was saved in, its path is stored

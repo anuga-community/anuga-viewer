@@ -40,6 +40,14 @@ public:
 	virtual void setMatrix(osg::Matrix value);
 	virtual void setShowHUD(bool aValue) { _show_hud = aValue;	}
 	virtual void setShowTexture(bool aValue) { _show_texture = aValue;	}
+	/** Imagery (bedslope texture mode), velocity overlay mode and its spacing.
+	 *  -1 = not recorded (an older macro): playback leaves them as they are. */
+	virtual void setTexMode(int v) { _texMode = v; }
+	virtual void setFlowMode(int v) { _flowMode = v; }
+	virtual void setFlowSpacing(float v) { _flowSpacing = v; }
+	virtual int getTexMode() { return _texMode; }
+	virtual int getFlowMode() { return _flowMode; }
+	virtual float getFlowSpacing() { return _flowSpacing; }
 
     virtual unsigned int getTimestep(){ return _timestep; }
     virtual osg::Matrix getMatrix();
@@ -67,6 +75,9 @@ protected:
 	bool _show_hud;
 	bool _show_texture;
     bool _lighting;
+	int _texMode;
+	int _flowMode;
+	float _flowSpacing;
 };
 
 

@@ -23,6 +23,7 @@
 #include <osgDB/WriteFile>
 #include <osgViewer/ViewerEventHandlers>
 #include <osgText/Text>
+#include <osgUtil/LineSegmentIntersector>
 
 #include <osgGA/TrackballManipulator>
 #include <osgGA/FlightManipulator>
@@ -39,6 +40,7 @@
 #include <directionallight.h>
 #include <state.h>
 #include <watersurface.h>
+#include <flowoverlay.h>
 #include <customargumentparser.h>
 
 #include <sstream>
@@ -395,6 +397,9 @@ int main( int argc, char **argv )
          "  -window <W>x<H>               Window size in pixels, e.g. 1280x720 (default:\n"
          "                                3/4 of the screen). Also the -movie frame size.\n"
          "  -force                        Load even if the file looks too large for free memory\n"
+         "  -flow arrows|streamlines      Start with velocity arrows or streamlines shown (key u)\n"
+         "  -flowspacing <px>             Screen pixels between arrows (streamlines half\n"
+         "                                that); they follow the zoom (default 36; keys n / N)\n"
          "  -movie <dir>                  Export frames to directory (use with .swm)\n"
          "  -loop                         Loop .swm playback\n"
          "  -version                      Print revision number\n"
@@ -419,6 +424,8 @@ int main( int argc, char **argv )
          "  b              Toggle backface culling\n"
          "  l              Toggle lighting\n"
          "  i              Cycle information HUD: full → minimal → off\n"
+         "  u              Cycle velocity overlay: off → arrows → streamlines\n"
+         "  n / N          Fewer / more velocity arrows or streamlines\n"
          "  h              Toggle help panel\n"
          "  x              Reset camera\n"
          "  r              Reset animation to timestep 0\n"
@@ -608,6 +615,21 @@ int main( int argc, char **argv )
    WaterSurface* water = new WaterSurface(sww);
    water->setEnvMapEnabled(true);   // CM_BLUE (default) uses sphere map for reflective look
 
+   // Velocity arrows / streamlines over the water (key u)
+   FlowOverlay* flow = new FlowOverlay(sww);
+   {
+	  std::string flowstr;
+	  if (arguments.read("-flow", flowstr))
+	  {
+		 if (flowstr == "arrows") flow->setMode(FlowOverlay::FLOW_ARROWS);
+		 else if (flowstr == "streamlines") flow->setMode(FlowOverlay::FLOW_STREAMLINES);
+		 else if (flowstr != "off")
+			osg::notify(osg::WARN) << "Unknown -flow \"" << flowstr << "\" (arrows, streamlines or off)" << std::endl;
+	  }
+	  float flowspacing;
+	  if (arguments.read("-flowspacing", flowspacing)) flow->setSpacing(flowspacing);
+   }
+
    // Heads Up Display (text overlay)
    g_hud = new AnugaHUD();
    g_hud->setTitle(S_VIEWER_TITLE);
@@ -619,6 +641,7 @@ int main( int argc, char **argv )
 	g_hud->setStatus("culling", water->getCulling() ? "on" : "off");
 	g_hud->setStatus("wireframe", "off");
 	g_hud->setStatus("color", "blue");
+	g_hud->setStatus("flow", flow->statusText());
 	g_hud->setStatus("data", sww->hasCentroidData() ? "vertex" : "vertex (only)");
 	// texMode indexes into texModes[]; always start at 0 (colour, no bedslope texture).
 	int texMode = 0;
@@ -658,6 +681,7 @@ int main( int argc, char **argv )
    rootnode->addChild(model);
    model->addChild( bedslope->get() );
    model->addChild( water->get() );
+   model->addChild( flow->get() );
 
 	// Load the initial frame so we can get grid extents.
 	// loadBedslopeVertexArray auto-detects stageoffset=zmin and stageheightmax=zrange.
@@ -813,6 +837,7 @@ int main( int argc, char **argv )
 	viewer.realize();
 
 	unsigned int timestep = 0;
+	unsigned int flowTimestep = 0;   // the timestep the water shows this frame
 
 	while( !viewer.done() )
 	{
@@ -829,6 +854,7 @@ int main( int argc, char **argv )
 			 event_handler->setTime( time );
 			 timestep = event_handler->getTimestep();
 			 water->setTimeStep(timestep);
+			 flowTimestep = timestep;
 			 bedslope->setTimeStep(timestep);
 			 g_hud->setTime( sww->getTime(timestep) );
 
@@ -1048,6 +1074,10 @@ int main( int argc, char **argv )
 			if (event_handler->checkToggleHelp())
 				g_hud->toggleHelp();
 
+			if (event_handler->checkCycleFlow())
+				flow->cycleMode();
+			flow->nudgeSpacing(event_handler->flowDensityNudge());
+
 			bool mouseClicked = event_handler->checkMouseClicked();
 			if (mouseClicked || colorChanged)
 			{
@@ -1123,6 +1153,9 @@ int main( int argc, char **argv )
 				state.setShowHUD( g_hud->isVisible());
 				state.setShowTexture(ssm->getTextureEnabled());
 				state.setLighting(ssm->getLightingEnabled());
+				state.setTexMode(texMode);
+				state.setFlowMode((int)flow->getMode());
+				state.setFlowSpacing(flow->getSpacing());
 				state.setMatrix(viewer.getCameraManipulator()->getMatrix());
 				statelist.push_back( state );
 			}
@@ -1132,6 +1165,7 @@ int main( int argc, char **argv )
 			// in playback mode
 			State state = statelist.at( playback_index );
 			water->setTimeStep( state.getTimestep() );
+			flowTimestep = state.getTimestep();
 			bedslope->setTimeStep( state.getTimestep() );
 			water->setWireframe((state.getWireframe() & WF_WATER) > 0);
 			bedslope->setWireframe((state.getWireframe() & WF_BED) > 0);
@@ -1139,6 +1173,18 @@ int main( int argc, char **argv )
 			viewer.setGrid(grid_switch, state.getGrid());
 			ssm->setTextureEnabled(state.getShowTexture());
 			ssm->setLightingEnabled(state.getLighting());
+			// imagery and the velocity overlay as recorded (an older macro
+			// without them leaves them as the command line set them)
+			if (state.getTexMode() >= 0 && state.getTexMode() < (int)texModes.size() &&
+			    state.getTexMode() != texMode)
+			{
+				texMode = state.getTexMode();
+				bedslope->setTextureImage(texModes[texMode].img.get());
+			}
+			if (state.getFlowMode() >= 0 && state.getFlowMode() < FlowOverlay::FLOW_NUM_OF &&
+			    state.getFlowMode() != (int)flow->getMode())
+				flow->setMode((FlowOverlay::Mode)state.getFlowMode());
+			if (state.getFlowSpacing() > 0.0f) flow->setSpacing(state.getFlowSpacing());
 
 			// update HUD
 			g_hud->setTime( sww->getTime(state.getTimestep()) );
@@ -1231,6 +1277,48 @@ int main( int argc, char **argv )
 		// scene-graph updates
 		water->update();
 		bedslope->update();
+		// The camera, for the overlay's screen-pixel spacing: the point being
+		// looked at (where the line of sight meets the model's mid height) and
+		// model units per pixel there.  The model transform only scales z, so
+		// world x/y are model x/y.
+		{
+			osg::Camera* cam = viewer.getCamera();
+			const osg::Viewport* vp = cam->getViewport();
+			double fovy, aspect, zn, zf;
+			if (vp && vp->height() > 0 && cam->getProjectionMatrixAsPerspective(fovy, aspect, zn, zf))
+			{
+				osg::Matrixd inv = osg::Matrixd::inverse(cam->getViewMatrix());
+				osg::Vec3d eye = inv.getTrans();
+				osg::Vec3d dir(-inv(2,0), -inv(2,1), -inv(2,2));
+				dir.normalize();
+				const osg::BoundingSphere& bs = bedslope->get()->getBound();
+				double zw = bs.center().z() * vscale;
+				osg::Vec3d focus;
+				// the ground the line of sight meets (the model only scales z,
+				// so intersect the bed in its own coordinates)
+				osg::Vec3d farPt = eye + dir * (4.0 * (bs.radius() * osg::maximum(1.0, (double)vscale) + (eye - bs.center()).length()));
+				osg::ref_ptr<osgUtil::LineSegmentIntersector> hit = new osgUtil::LineSegmentIntersector(
+					osg::Vec3d(eye.x(), eye.y(), eye.z() / vscale), osg::Vec3d(farPt.x(), farPt.y(), farPt.z() / vscale));
+				osgUtil::IntersectionVisitor hiv(hit.get());
+				bedslope->get()->accept(hiv);
+				if (hit->containsIntersections())
+				{
+					osg::Vec3d p = hit->getFirstIntersection().getWorldIntersectPoint();
+					focus = osg::Vec3d(p.x(), p.y(), p.z() * vscale);
+				}
+				else if (dir.z() < -1e-3 && eye.z() > zw)
+					focus = eye + dir * ((zw - eye.z()) / dir.z());
+				else   // looking level or up: the point as far along as the model's middle
+					focus = eye + dir * (osg::Vec3d(bs.center().x(), bs.center().y(), zw) - eye).length();
+				double upp = 2.0 * (focus - eye).length() * tan(osg::DegreesToRadians(fovy) / 2.0) / vp->height();
+				// cover the window with a margin for panning and tilted views
+				double half = 0.8 * upp * osg::maximum(vp->width(), vp->height());
+				flow->setView((float)focus.x(), (float)focus.y(), (float)upp, (float)half);
+			}
+		}
+		// after the water: it reads the timestep the water surface just loaded
+		flow->update(flowTimestep);
+		g_hud->setStatus("flow", flow->statusText());
 		g_hud->update();
 
 		// fire off the cull and draw traversals of the scene.

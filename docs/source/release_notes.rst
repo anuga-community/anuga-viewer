@@ -5,6 +5,28 @@ Release Notes
 Unreleased
 ----------
 
+New Features
+~~~~~~~~~~~~
+
+**Velocity arrows and streamlines** (``u`` key, ``-flow``)
+  ``u`` cycles an overlay on the water: off, velocity arrows, streamlines.
+  The flow is averaged onto a regular grid over the part of the mesh in view;
+  arrows are drawn one per wet cell, and streamlines are traced through the
+  same field and kept evenly spaced.  Spacing is in screen pixels and follows
+  the zoom, so a long narrow model (a road) gets as many across its width as a
+  square one; water deeper than 1 mm counts as wet.  ``n`` steps through six
+  spacings and loops round back to the default, ``N`` the other way
+  (``-flowspacing``).  Zoomed in past the mesh, the field is taken from the
+  triangles under each point, so lines and arrows still fill the water.
+  A recorded camera path (``1``/``3``) keeps the imagery, velocity overlay and
+  spacing per frame, so a ``-movie`` export shows them; older ``.swm`` files
+  still play.
+  Arrow length is linear in speed against the 95th percentile of the run's
+  peak speed, so arrows compare between frames, with a minimum length so slow
+  water still shows its direction.  Colours run from white (slow) through cyan
+  and green to yellow (fast).  The overlay reads the data the water is drawn
+  from (vertex or centroid, key ``q``) and follows the animation.
+
 Bug Fixes
 ~~~~~~~~~
 
