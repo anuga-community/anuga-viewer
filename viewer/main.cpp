@@ -1449,9 +1449,9 @@ int main( int argc, char **argv )
 				osg::Vec3d focus;
 				// the ground the line of sight meets (the model only scales z,
 				// so intersect the bed in its own coordinates)
-				osg::Vec3d far = eye + dir * (4.0 * (bs.radius() * osg::maximum(1.0, (double)vscale) + (eye - bs.center()).length()));
+				osg::Vec3d farPt = eye + dir * (4.0 * (bs.radius() * osg::maximum(1.0, (double)vscale) + (eye - bs.center()).length()));
 				osg::ref_ptr<osgUtil::LineSegmentIntersector> hit = new osgUtil::LineSegmentIntersector(
-					osg::Vec3d(eye.x(), eye.y(), eye.z() / vscale), osg::Vec3d(far.x(), far.y(), far.z() / vscale));
+					osg::Vec3d(eye.x(), eye.y(), eye.z() / vscale), osg::Vec3d(farPt.x(), farPt.y(), farPt.z() / vscale));
 				osgUtil::IntersectionVisitor hiv(hit.get());
 				bedslope->get()->accept(hiv);
 				if (hit->containsIntersections())
