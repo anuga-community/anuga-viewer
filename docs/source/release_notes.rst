@@ -2,8 +2,8 @@ Release Notes
 =============
 
 
-Unreleased
-----------
+v0.8.0 — 2026-12-05
+---------------------
 
 New Features
 ~~~~~~~~~~~~
@@ -56,6 +56,18 @@ Bug Fixes
 - Before loading, the viewer estimates the memory a file needs and refuses if
   that is more than is available (Linux).  Use ``-force`` to load it anyway.
   The ``q`` key skips faceted mode when there isn't enough memory for it.
+- The colorbar is the right way up.  It was drawn blue at the top and red at
+  the bottom, the opposite of the colours on the water.  Its labels, which
+  were fixed at 0.0 and > 2.0, now show the quantity, unit and range of the
+  current colour mode and follow changes to the scale.  The bar is hidden in
+  flat-blue mode, where no colour scale is in use.
+
+Build
+~~~~~
+
+- The macOS DMG is built on macOS 15, so it runs on macOS 15 and later.
+- The ParaView reader for ``.sww`` files lives in its own repository,
+  https://github.com/anuga-community/anuga_paraview.
 
 
 v0.7.1 — 2026-10-18
