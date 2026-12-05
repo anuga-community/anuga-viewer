@@ -12,6 +12,8 @@
 #include <string.h>
 
 #include "state.h"
+#include <sstream>
+#include <string>
 
 
 // constructor
@@ -21,7 +23,10 @@ State::State()	:
 	_culling(false),
 	_show_hud(true),
 	_show_texture(true),
-	_lighting(true)
+	_lighting(true),
+	_texMode(-1),
+	_flowMode(-1),
+	_flowSpacing(-1.0f)
 {
 
 }
@@ -43,13 +48,22 @@ void State::write(std::ostream& s)
 	s << _lighting << " ";
 	s << _show_hud << " ";
 	s << _show_texture << " ";
-    s << _wireframe << std::endl;
+    s << _wireframe << " ";
+	s << _texMode << " " << _flowMode << " " << _flowSpacing << std::endl;
 }
 
 
 // reconstitute self from named stream
-bool State::read(std::istream& s)
+bool State::read(std::istream& in)
 {
+   // one frame per line; the last three fields (imagery, velocity overlay,
+   // its spacing) were added later, so a line without them is still valid
+   std::string line;
+   do
+   {
+      if( !std::getline(in, line) ) return false;
+   } while( line.find_first_not_of(" \t\r") == std::string::npos );
+   std::istringstream s(line);
    s >> _timestep
      >>  _position.x() >> _position.y() >> _position.z()
      >>  _orientation.x() >> _orientation.y() >> _orientation.z() >> _orientation.w()
@@ -59,8 +73,12 @@ bool State::read(std::istream& s)
 	 >> _show_hud
 	 >> _show_texture
 	 >> _wireframe;
+   if( s.fail() ) return false;
 
-   return s.fail() ? false : true;
+   int tex, fm; float sp;
+   if( s >> tex >> fm >> sp ) { _texMode = tex; _flowMode = fm; _flowSpacing = sp; }
+   else { _texMode = -1; _flowMode = -1; _flowSpacing = -1.0f; }
+   return true;
 }
 
 
