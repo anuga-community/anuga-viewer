@@ -2,6 +2,20 @@ Release Notes
 =============
 
 
+Unreleased
+----------
+
+Bug Fixes
+~~~~~~~~~
+
+- A section or hydrograph point can be placed in an interior hole.  A
+  Ctrl+Shift+click or Ctrl+Alt+click where no mesh is drawn (a hole, or a gap
+  in the mesh) used to be ignored, so a line between two closely spaced holes
+  (kerb-inlet pits, say) could not be drawn.  The point now snaps to the
+  nearest point of the mesh, the hole's edge, at the ground level there.  A
+  click outside the model's extent (the sky) still places nothing.
+
+
 v0.8.0 — 2026-12-05
 ---------------------
 
