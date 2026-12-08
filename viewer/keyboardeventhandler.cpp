@@ -3,6 +3,7 @@
 #include <iostream>
 
 #include <osg/MatrixTransform>
+#include <cmath>
 
 #include "anugahud.h"
 
@@ -425,7 +426,6 @@ bool KeyboardEventHandler::pickPoint(const double x, const double y, osgViewer::
 						osgUtil::Intersector::PROJECTION, x, y);
 	osgUtil::IntersectionVisitor iv( picker.get() );
 	viewer->getCamera()->accept( iv );
-	if (!picker->containsIntersections()) return false;
 
 	// the nearest water or bed hit (not the HUD, sky or an overlay line)
 	const osgUtil::LineSegmentIntersector::Intersections& hits = picker->getIntersections();
@@ -438,7 +438,111 @@ bool KeyboardEventHandler::pickPoint(const double x, const double y, osgViewer::
 			return true;
 		}
 	}
-	return false;
+	// No mesh under the pointer: a click in an interior hole (or a gap in the
+	// mesh) snaps to the nearest point of the mesh, i.e. the hole's edge, so a
+	// line can start or end right against it.  A click outside the mesh's
+	// extent (the sky) still picks nothing.
+	return snapToMesh(x, y, viewer, aPt);
+}
+
+
+namespace
+{
+	// Finds the bed geode and the path to it, for its local-to-world matrix.
+	class FindBed : public osg::NodeVisitor
+	{
+	public:
+		FindBed() : osg::NodeVisitor(TRAVERSE_ALL_CHILDREN), geode(NULL) {}
+		virtual void apply(osg::Geode& g)
+		{
+			if (!geode && g.getName() == "bedslope") { geode = &g; path = getNodePath(); }
+		}
+		osg::Geode* geode;
+		osg::NodePath path;
+	};
+
+	// The point of triangle (a, b, c) nearest (px, py) in plan, with its height
+	// interpolated on the triangle.  Returns the squared plan distance.
+	double nearestOnTriangle(const osg::Vec3& a, const osg::Vec3& b, const osg::Vec3& c,
+	                         double px, double py, osg::Vec3& out)
+	{
+		double det = (b.y() - c.y()) * (a.x() - c.x()) + (c.x() - b.x()) * (a.y() - c.y());
+		if (fabs(det) > 1e-20)
+		{
+			double w0 = ((b.y() - c.y()) * (px - c.x()) + (c.x() - b.x()) * (py - c.y())) / det;
+			double w1 = ((c.y() - a.y()) * (px - c.x()) + (a.x() - c.x()) * (py - c.y())) / det;
+			double w2 = 1.0 - w0 - w1;
+			if (w0 >= 0 && w1 >= 0 && w2 >= 0)
+			{
+				out = a * w0 + b * w1 + c * w2;
+				return 0.0;
+			}
+		}
+		double best = -1.0;
+		const osg::Vec3* e[3][2] = { {&a, &b}, {&b, &c}, {&c, &a} };
+		for (int k = 0; k < 3; k++)
+		{
+			const osg::Vec3& p = *e[k][0];
+			const osg::Vec3& q = *e[k][1];
+			double dx = q.x() - p.x(), dy = q.y() - p.y(), L = dx * dx + dy * dy;
+			double t = L > 0 ? ((px - p.x()) * dx + (py - p.y()) * dy) / L : 0.0;
+			t = t < 0 ? 0 : (t > 1 ? 1 : t);
+			osg::Vec3 r = p + (q - p) * t;
+			double d = (r.x() - px) * (r.x() - px) + (r.y() - py) * (r.y() - py);
+			if (best < 0 || d < best) { best = d; out = r; }
+		}
+		return best;
+	}
+}
+
+
+bool KeyboardEventHandler::snapToMesh(const double x, const double y, osgViewer::Viewer* viewer, osg::Vec3& aPt)
+{
+	FindBed fb;
+	viewer->getSceneData()->accept(fb);
+	if (!fb.geode || fb.geode->getNumDrawables() == 0) return false;
+	osg::Geometry* geom = fb.geode->getDrawable(0)->asGeometry();
+	if (!geom || geom->getNumPrimitiveSets() == 0) return false;
+	const osg::Vec3Array* v = dynamic_cast<const osg::Vec3Array*>(geom->getVertexArray());
+	const osg::DrawElementsUInt* idx = dynamic_cast<const osg::DrawElementsUInt*>(geom->getPrimitiveSet(0));
+	if (!v || !idx || v->empty() || idx->size() < 3) return false;
+
+	// the pointer's ray, in the bed's own frame (model coordinates)
+	osg::Camera* cam = viewer->getCamera();
+	osg::Matrixd toWorld = osg::computeLocalToWorld(fb.path);
+	osg::Matrixd toLocal = osg::Matrixd::inverse(toWorld * cam->getViewMatrix() * cam->getProjectionMatrix());
+	osg::Vec3d p0 = osg::Vec3d(x, y, -1.0) * toLocal;
+	osg::Vec3d p1 = osg::Vec3d(x, y, 1.0) * toLocal;
+	osg::Vec3d dir = p1 - p0;
+	if (fabs(dir.z()) < 1e-12) return false;   // looking exactly sideways
+
+	osg::BoundingBox bb;
+	for (size_t i = 0; i < v->size(); i++) bb.expandBy((*v)[i]);
+
+	// where the ray meets a level plane at the ground's height, then the
+	// nearest point of the mesh to that; twice, the second time at the height
+	// of the point found, so an oblique view lands on the right spot
+	double zref = bb.center().z();
+	osg::Vec3 best;
+	for (int pass = 0; pass < 2; pass++)
+	{
+		double t = (zref - p0.z()) / dir.z();
+		if (t < 0) return false;               // the plane is behind the camera
+		double px = p0.x() + t * dir.x(), py = p0.y() + t * dir.y();
+		if (px < bb.xMin() || px > bb.xMax() || py < bb.yMin() || py > bb.yMax())
+			return false;                      // outside the model: the sky, not a hole
+		double bestD = -1.0;
+		for (size_t k = 0; k + 2 < idx->size(); k += 3)
+		{
+			osg::Vec3 r;
+			double d = nearestOnTriangle((*v)[(*idx)[k]], (*v)[(*idx)[k+1]], (*v)[(*idx)[k+2]], px, py, r);
+			if (bestD < 0 || d < bestD) { bestD = d; best = r; }
+		}
+		if (bestD < 0) return false;
+		zref = best.z();
+	}
+	aPt = best;
+	return true;
 }
 
 
