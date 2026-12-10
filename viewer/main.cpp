@@ -258,7 +258,10 @@ private:
 // A line drawn on the model: the flow hydrograph's (Ctrl+Alt+click, magenta)
 // or a section's (Ctrl+Shift+click, orange).  A coloured line with a dark halo
 // and a cross at each point, lifted clear of the surface it was picked on.
-// Empty when no line is set.
+// Empty when no line is set.  With a path (a section once it is read), the
+// line follows that path instead of going straight between the points, so
+// it stays above the surface where the surface rises between two points
+// (the water stepping down at a riverwall hid a straight segment).
 static osg::Geode* makeHydroMarker()
 {
 	osg::Geode* g = new osg::Geode;
@@ -272,18 +275,26 @@ static osg::Geode* makeHydroMarker()
 }
 
 static void setHydroMarker(osg::Geode* g, const std::vector<osg::Vec3>& pts, float lift, float tick,
-                           const osg::Vec4& colour = osg::Vec4(1.0f, 0.2f, 1.0f, 1))
+                           const osg::Vec4& colour = osg::Vec4(1.0f, 0.2f, 1.0f, 1),
+                           const std::vector<osg::Vec3>* path = NULL)
 {
 	g->removeDrawables(0, g->getNumDrawables());
 	if (pts.empty()) return;
 	osg::ref_ptr<osg::Vec3Array> v = new osg::Vec3Array;
+	const bool along = path && path->size() >= 2;
 	for (size_t k = 0; k < pts.size(); k++)
 	{
 		osg::Vec3 p = pts[k] + osg::Vec3(0, 0, lift);
 		v->push_back(p - osg::Vec3(tick, 0, 0)); v->push_back(p + osg::Vec3(tick, 0, 0));
 		v->push_back(p - osg::Vec3(0, tick, 0)); v->push_back(p + osg::Vec3(0, tick, 0));
-		if (k + 1 < pts.size()) { v->push_back(p); v->push_back(pts[k + 1] + osg::Vec3(0, 0, lift)); }
+		if (!along && k + 1 < pts.size()) { v->push_back(p); v->push_back(pts[k + 1] + osg::Vec3(0, 0, lift)); }
 	}
+	if (along)
+		for (size_t k = 0; k + 1 < path->size(); k++)
+		{
+			v->push_back((*path)[k] + osg::Vec3(0, 0, lift));
+			v->push_back((*path)[k + 1] + osg::Vec3(0, 0, lift));
+		}
 	const float widths[2] = { 5.0f, 2.5f };
 	const osg::Vec4 colours[2] = { osg::Vec4(0, 0, 0, 1), colour };
 	for (int pass = 0; pass < 2; pass++)
@@ -854,6 +865,42 @@ int main( int argc, char **argv )
 						if (w - g > SECTION_WET && !(w <= sectionPeak[i])) sectionPeak[i] = w;
 					}
 				for (size_t i = 0; i < N; i++) if (sectionPeak[i] == sectionPeak[i]) hi = osg::maximum(hi, sectionPeak[i]);
+
+				// The line along the section's own samples, at the highest the
+				// surface is drawn there over the whole run (water, or ground
+				// where dry): never under the surface at any timestep.  Samples
+				// are where the line crosses each triangle edge, read from the
+				// same vertex values the surface is drawn from, so between two
+				// of them the surface is flat and the line lies on it.
+				{
+					std::vector<double> fx(sectionPts.size()), fy(sectionPts.size()), cum(sectionPts.size(), 0.0);
+					for (size_t k = 0; k < sectionPts.size(); k++)
+					{
+						sww->modelToFileXY(sectionPts[k], fx[k], fy[k]);
+						if (k > 0) cum[k] = cum[k - 1] + sqrt((fx[k] - fx[k-1]) * (fx[k] - fx[k-1]) + (fy[k] - fy[k-1]) * (fy[k] - fy[k-1]));
+					}
+					std::vector<osg::Vec3> path;
+					size_t seg = 0;
+					for (size_t i = 0; i < N; i++)
+					{
+						float top = nan;
+						for (size_t t = 0; t < T; t++)
+						{
+							float g = section.groundAt(t, i), w = section.stageAt(t, i);
+							if (g == g && !(g <= top)) top = g;
+							if (w == w && !(w <= top)) top = w;
+						}
+						if (top != top) continue;   // off the mesh (an interior hole): join across it
+						double d = section.dist[i];
+						while (seg + 2 < sectionPts.size() && d > cum[seg + 1]) seg++;
+						double len = cum[seg + 1] - cum[seg];
+						double f = len > 0.0 ? osg::clampBetween((d - cum[seg]) / len, 0.0, 1.0) : 0.0;
+						osg::Vec3 m = sww->fileXYToModel(fx[seg] + f * (fx[seg + 1] - fx[seg]), fy[seg] + f * (fy[seg + 1] - fy[seg]));
+						m.z() = sww->levelToModelZ(top);
+						path.push_back(m);
+					}
+					setHydroMarker(sectionMarker, sectionPts, lift, tick, SECTION_COLOUR, &path);
+				}
 				if (lo > hi) { lo = 0.0f; hi = 1.0f; }
 				float pad = osg::maximum(0.05f * (hi - lo), 0.05f);
 				sectionYMin = lo - pad; sectionYMax = hi + pad;
