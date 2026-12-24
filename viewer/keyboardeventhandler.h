@@ -77,6 +77,7 @@ private:
 	 * (the frame the meshes are built in, before the vertical scale).
 	 */
 	bool pickPoint(const double x, const double y, osgViewer::Viewer* viewer, osg::Vec3& aPt);
+	bool snapToMesh(const double x, const double y, osgViewer::Viewer* viewer, osg::Vec3& aPt);
 
 private:
 	float _mX;	/**< Old mouse pos */
