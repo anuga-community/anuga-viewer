@@ -229,6 +229,12 @@ public:
         return osg::Vec3((float)((x - _xoffset) * _scale - _xcenter), (float)((y - _yoffset) * _scale - _ycenter), 0.0f);
     }
 
+    /** A level in metres (stage or elevation) to model z, as the water surface is drawn. */
+    float levelToModelZ(float aLevel)
+    {
+        return (aLevel - _zoffset) * _scale - _zcenter;
+    }
+
     /** Model coordinates back to the file's own x/y (as stored in the .sww). */
     void modelToFileXY(const osg::Vec3& m, double& x, double& y)
     {
